@@ -4,6 +4,7 @@ Kept as plain Python so both the seed script (which embeds them into Chroma) and
 tests can import the exact same source text. Each doc has a stable `id` used as
 the citation handle the agent surfaces to the user (e.g. "[refund-policy]").
 """
+
 from __future__ import annotations
 
 KB_DOCS: list[dict[str, str]] = [

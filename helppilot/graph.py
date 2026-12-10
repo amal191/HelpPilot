@@ -20,14 +20,21 @@ What each node does and why:
 config.setup_tracing() enables LangSmith, which records one trace per run with
 every LLM and tool call nested inside it.
 """
+
 from __future__ import annotations
 
 import json
 import re
 import sqlite3
-from typing import Annotated, Any, Literal, Optional, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_groq import ChatGroq
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
@@ -44,6 +51,7 @@ MAX_REVIEW_RETRIES = 2
 
 # ------------------------------------------------------------------ state ----
 
+
 class AgentState(TypedDict, total=False):
     # Persistent conversation transcript (Human/AI turns). The add_messages reducer
     # APPENDS across turns on the same thread_id, so the agent remembers context.
@@ -56,14 +64,14 @@ class AgentState(TypedDict, total=False):
     route: str
     triage_reason: str
     # solver
-    retrieved: list[dict]          # policy passages seen (for groundedness)
-    tool_calls: list[dict]         # audit of solver tool calls
+    retrieved: list[dict]  # policy passages seen (for groundedness)
+    tool_calls: list[dict]  # audit of solver tool calls
     proposed_response: str
-    proposed_action: Optional[dict]  # sensitive action awaiting approval
+    proposed_action: dict | None  # sensitive action awaiting approval
     citations: list[str]
     # approval
-    approval_decision: str         # approved | rejected | none
-    action_result: Optional[dict]
+    approval_decision: str  # approved | rejected | none
+    action_result: dict | None
     # reviewer
     review: dict
     retries: int
@@ -74,6 +82,7 @@ class AgentState(TypedDict, total=False):
 
 
 # --------------------------------------------------------------- llm setup ---
+
 
 def _llm(model: str, temperature: float = 0.0) -> ChatGroq:
     return ChatGroq(model=model, temperature=temperature, api_key=config.GROQ_API_KEY)
@@ -93,7 +102,9 @@ def _parse_json(text: str) -> dict:
 
 def _history(state: AgentState, limit: int = 8) -> list[BaseMessage]:
     """The recent clean conversation transcript (Human/AI only) for prompt context."""
-    msgs = [m for m in state.get("messages", []) if isinstance(m, (HumanMessage, AIMessage))]
+    msgs = [
+        m for m in state.get("messages", []) if isinstance(m, (HumanMessage, AIMessage))
+    ]
     return msgs[-limit:]
 
 
@@ -111,24 +122,37 @@ def _customer_context(customer_id: str | None) -> str:
     if not customer_id:
         return "(no customer identified)"
     with db.get_conn() as conn:
-        cust = conn.execute("SELECT * FROM customers WHERE id = ?", (customer_id,)).fetchone()
+        cust = conn.execute(
+            "SELECT * FROM customers WHERE id = ?", (customer_id,)
+        ).fetchone()
         if not cust:
             return f"(unknown customer {customer_id})"
-        facts = [r["fact"] for r in conn.execute(
-            "SELECT fact FROM stored_facts WHERE customer_id = ?", (customer_id,))]
+        facts = [
+            r["fact"]
+            for r in conn.execute(
+                "SELECT fact FROM stored_facts WHERE customer_id = ?", (customer_id,)
+            )
+        ]
         orders = conn.execute(
-            "SELECT id, item, amount, status FROM orders WHERE customer_id = ?", (customer_id,)
+            "SELECT id, item, amount, status FROM orders WHERE customer_id = ?",
+            (customer_id,),
         ).fetchall()
     lines = [f"Customer: {cust['name']} ({cust['id']}), email {cust['email']}"]
     if facts:
         lines.append("Known facts: " + "; ".join(facts))
     if orders:
-        lines.append("Orders: " + "; ".join(
-            f"{o['id']} — {o['item']} ${o['amount']:.2f} [{o['status']}]" for o in orders))
+        lines.append(
+            "Orders: "
+            + "; ".join(
+                f"{o['id']} — {o['item']} ${o['amount']:.2f} [{o['status']}]"
+                for o in orders
+            )
+        )
     return "\n".join(lines)
 
 
 # ----------------------------------------------------------------- nodes -----
+
 
 def triage_node(state: AgentState) -> dict:
     """LLM (20b): classify the message and pick a route. Cheap first pass."""
@@ -150,11 +174,17 @@ def triage_node(state: AgentState) -> dict:
         'Respond ONLY as JSON: {"route": "...", "reason": "..."}'
     )
     convo = _transcript_text(_history(state))
-    msg = _llm(config.TRIAGE_MODEL).invoke([
-        SystemMessage(content=system),
-        HumanMessage(content=f"CONVERSATION SO FAR:\n{convo}\n\nClassify the LAST customer message."),
-    ])
-    data = _parse_json(msg.content if isinstance(msg.content, str) else str(msg.content))
+    msg = _llm(config.TRIAGE_MODEL).invoke(
+        [
+            SystemMessage(content=system),
+            HumanMessage(
+                content=f"CONVERSATION SO FAR:\n{convo}\n\nClassify the LAST customer message."
+            ),
+        ]
+    )
+    data = _parse_json(
+        msg.content if isinstance(msg.content, str) else str(msg.content)
+    )
     route = data.get("route", "use_tools")
     if route not in ("answer_directly", "use_tools", "escalate_to_human"):
         route = "use_tools"
@@ -212,14 +242,19 @@ def solver_node(state: AgentState) -> dict:
     context = _customer_context(state.get("customer_id"))
     messages: list[Any] = [
         SystemMessage(content=SOLVER_SYSTEM),
-        SystemMessage(content=f"Account context (BACKGROUND ONLY — do not act on it "
-                              f"unless the customer asks):\n{context}"),
+        SystemMessage(
+            content=f"Account context (BACKGROUND ONLY — do not act on it "
+            f"unless the customer asks):\n{context}"
+        ),
     ]
     if state.get("reviewer_feedback"):
         # On a retry, tell the solver exactly what the reviewer rejected.
-        messages.append(SystemMessage(
-            content=f"Your previous answer was REJECTED by review: {state['reviewer_feedback']}. "
-                    "Fix it: ensure every claim is grounded in retrieved policy and cited."))
+        messages.append(
+            SystemMessage(
+                content=f"Your previous answer was REJECTED by review: {state['reviewer_feedback']}. "
+                "Fix it: ensure every claim is grounded in retrieved policy and cited."
+            )
+        )
     # Feed the full conversation so the solver remembers earlier turns (e.g. a refund
     # request the customer made before sending their order number).
     messages.extend(_history(state))
@@ -282,26 +317,40 @@ def approval_node(state: AgentState) -> dict:
     approval_id = db.record_approval(thread_id, action["action"], action)
 
     # >>> Execution pauses here until a human resumes the thread. <<<
-    decision = interrupt({
-        "type": "approval_request",
-        "approval_id": approval_id,
-        "action": action["action"],
-        "order_id": action.get("order_id"),
-        "amount": action.get("amount"),
-        "prompt": f"Approve {action['action']} of ${action.get('amount')} for order "
-                  f"{action.get('order_id')}?",
-    })
+    decision = interrupt(
+        {
+            "type": "approval_request",
+            "approval_id": approval_id,
+            "action": action["action"],
+            "order_id": action.get("order_id"),
+            "amount": action.get("amount"),
+            "prompt": f"Approve {action['action']} of ${action.get('amount')} for order "
+            f"{action.get('order_id')}?",
+        }
+    )
 
-    approved = bool(decision.get("approved")) if isinstance(decision, dict) else bool(decision)
-    db.decide_approval(approval_id, approved, decided_by=(decision or {}).get("decided_by", "human")
-                       if isinstance(decision, dict) else "human")
+    approved = (
+        bool(decision.get("approved")) if isinstance(decision, dict) else bool(decision)
+    )
+    db.decide_approval(
+        approval_id,
+        approved,
+        decided_by=(decision or {}).get("decided_by", "human")
+        if isinstance(decision, dict)
+        else "human",
+    )
 
     if approved:
-        result = tools.issue_refund(action["order_id"], action["amount"], thread_id=thread_id)
+        result = tools.issue_refund(
+            action["order_id"], action["amount"], thread_id=thread_id
+        )
         return {"approval_decision": "approved", "action_result": result}
     return {
         "approval_decision": "rejected",
-        "action_result": {"status": "refund_rejected", "order_id": action.get("order_id")},
+        "action_result": {
+            "status": "refund_rejected",
+            "order_id": action.get("order_id"),
+        },
     }
 
 
@@ -315,15 +364,20 @@ def reviewer_node(state: AgentState) -> dict:
     # crucially, don't let a flaky judge push a harmless reply into the escalate path.
     if not retrieved and not re.search(r"\[[a-z0-9-]+\]", proposed):
         return {
-            "review": {"approved": True, "grounded": True, "citations_ok": True,
-                       "reason": "no policy claims to verify"},
+            "review": {
+                "approved": True,
+                "grounded": True,
+                "citations_ok": True,
+                "reason": "no policy claims to verify",
+            },
             "reviewer_feedback": "",
             "retries": state.get("retries", 0),
         }
 
-    context = "\n\n".join(
-        f"[{r['doc_id']}] {r['text']}" for r in retrieved
-    ) or "(no policy retrieved)"
+    context = (
+        "\n\n".join(f"[{r['doc_id']}] {r['text']}" for r in retrieved)
+        or "(no policy retrieved)"
+    )
     system = (
         "You are a reviewer gating a support reply before it is sent. Check:\n"
         "1. groundedness: every factual/policy claim must be supported by the "
@@ -346,7 +400,9 @@ def reviewer_node(state: AgentState) -> dict:
     msg = _llm(config.REVIEWER_MODEL).invoke(
         [SystemMessage(content=system), HumanMessage(content=human)]
     )
-    verdict = _parse_json(msg.content if isinstance(msg.content, str) else str(msg.content))
+    verdict = _parse_json(
+        msg.content if isinstance(msg.content, str) else str(msg.content)
+    )
     approved = bool(verdict.get("approved"))
     return {
         "review": verdict,
@@ -382,22 +438,39 @@ def respond_node(state: AgentState) -> dict:
             conn.execute(
                 "INSERT INTO tickets (id, customer_id, subject, status, created_at) "
                 "VALUES (?, ?, ?, 'escalated', ?)",
-                (f"ESC-{thread_id[:8]}", customer_id, state.get("query", "")[:80], db.now()),
+                (
+                    f"ESC-{thread_id[:8]}",
+                    customer_id,
+                    state.get("query", "")[:80],
+                    db.now(),
+                ),
             )
         db.save_response(thread_id, reply, [], customer_id)
         tools.send_reply(reply, thread_id=thread_id, customer_id=customer_id)
-        return {"final_reply": reply, "escalated": True, "messages": [AIMessage(content=reply)]}
+        return {
+            "final_reply": reply,
+            "escalated": True,
+            "messages": [AIMessage(content=reply)],
+        }
 
     # If review never approved after retries, fail safe by escalating.
     review = state.get("review", {})
-    if review and not review.get("approved") and state.get("retries", 0) >= MAX_REVIEW_RETRIES:
+    if (
+        review
+        and not review.get("approved")
+        and state.get("retries", 0) >= MAX_REVIEW_RETRIES
+    ):
         reply = (
             "I want to make sure you get an accurate answer, so I'm handing this to a "
             "human specialist who will follow up within one business day."
         )
         db.save_response(thread_id, reply, [], customer_id)
         tools.send_reply(reply, thread_id=thread_id, customer_id=customer_id)
-        return {"final_reply": reply, "escalated": True, "messages": [AIMessage(content=reply)]}
+        return {
+            "final_reply": reply,
+            "escalated": True,
+            "messages": [AIMessage(content=reply)],
+        }
 
     reply = _redact_pii(state.get("proposed_response", "").strip())
 
@@ -423,10 +496,15 @@ def respond_node(state: AgentState) -> dict:
     reply = _redact_pii(reply)
     db.save_response(thread_id, reply, cited, customer_id)
     tools.send_reply(reply, thread_id=thread_id, customer_id=customer_id)
-    return {"final_reply": reply, "escalated": False, "messages": [AIMessage(content=reply)]}
+    return {
+        "final_reply": reply,
+        "escalated": False,
+        "messages": [AIMessage(content=reply)],
+    }
 
 
 # ----------------------------------------------------------------- edges -----
+
 
 def _route_after_triage(state: AgentState) -> Literal["solver", "respond"]:
     return "respond" if state.get("route") == "escalate_to_human" else "solver"
@@ -438,7 +516,7 @@ def _route_after_review(state: AgentState) -> Literal["solver", "respond"]:
         return "respond"
     if state.get("retries", 0) >= MAX_REVIEW_RETRIES:
         return "respond"  # give up gracefully; respond escalates
-    return "solver"       # retry loop
+    return "solver"  # retry loop
 
 
 def build_graph(checkpointer) -> Any:
@@ -450,15 +528,20 @@ def build_graph(checkpointer) -> Any:
     g.add_node("respond", respond_node)
 
     g.add_edge(START, "triage")
-    g.add_conditional_edges("triage", _route_after_triage, {"solver": "solver", "respond": "respond"})
+    g.add_conditional_edges(
+        "triage", _route_after_triage, {"solver": "solver", "respond": "respond"}
+    )
     g.add_edge("solver", "approval")
     g.add_edge("approval", "reviewer")
-    g.add_conditional_edges("reviewer", _route_after_review, {"solver": "solver", "respond": "respond"})
+    g.add_conditional_edges(
+        "reviewer", _route_after_review, {"solver": "solver", "respond": "respond"}
+    )
     g.add_edge("respond", END)
     return g.compile(checkpointer=checkpointer)
 
 
 # --------------------------------------------------------------- runtime -----
+
 
 def get_checkpointer() -> SqliteSaver:
     """Durable SQLite checkpointer (shared file so interrupts survive process exits)."""
@@ -506,16 +589,22 @@ def _fresh_turn_state(query: str, customer_id: str, thread_id: str) -> dict:
     }
 
 
-def run_turn(query: str, customer_id: str, thread_id: str, app=None, callbacks=None) -> dict:
+def run_turn(
+    query: str, customer_id: str, thread_id: str, app=None, callbacks=None
+) -> dict:
     """Start a run. Returns {'status': 'interrupted'|'done', ...}."""
     app = app or get_app()
     tools.set_run_context(thread_id, customer_id)
-    result = app.invoke(_fresh_turn_state(query, customer_id, thread_id),
-                        _run_config(thread_id, callbacks))
+    result = app.invoke(
+        _fresh_turn_state(query, customer_id, thread_id),
+        _run_config(thread_id, callbacks),
+    )
     return _interpret(result, app, thread_id)
 
 
-def resume_turn(thread_id: str, approved: bool, decided_by: str = "human", app=None, callbacks=None) -> dict:
+def resume_turn(
+    thread_id: str, approved: bool, decided_by: str = "human", app=None, callbacks=None
+) -> dict:
     """Resume a paused run after the human decision."""
     app = app or get_app()
     result = app.invoke(
@@ -533,10 +622,7 @@ def peek_state(thread_id: str, app=None) -> dict:
     full context. Reading never advances the run; only resume_turn() does that.
     """
     app = app or get_app()
-    try:
-        return app.get_state(_run_config(thread_id)).values or {}
-    except Exception:
-        return {}
+    return app.get_state(_run_config(thread_id)).values or {}
 
 
 def _interpret(result: dict, app, thread_id: str) -> dict:

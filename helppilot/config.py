@@ -4,6 +4,7 @@ Everything that another module might need to know about "where things live" or
 "which model to call" is resolved here exactly once, so the rest of the codebase
 never touches os.environ directly.
 """
+
 from __future__ import annotations
 
 import os
@@ -33,8 +34,8 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 
 # --- Filesystem paths ---------------------------------------------------------
 DATA_DIR = PROJECT_ROOT / "data"
-DB_PATH = DATA_DIR / "helppilot.db"           # business data (customers, orders, ...)
-CHROMA_DIR = DATA_DIR / "chroma"              # persistent vector store
+DB_PATH = DATA_DIR / "helppilot.db"  # business data (customers, orders, ...)
+CHROMA_DIR = DATA_DIR / "chroma"  # persistent vector store
 CHECKPOINT_DB_PATH = DATA_DIR / "checkpoints.sqlite"  # LangGraph durable state
 
 # Chroma collection name for the policy/FAQ knowledge base.

@@ -11,7 +11,8 @@ from pathlib import Path as _Path
 
 if not (_os.getenv("HF_TOKEN") or _os.getenv("HUGGING_FACE_HUB_TOKEN")):
     _os.environ.setdefault(
-        "HF_TOKEN_PATH", str(_Path(__file__).resolve().parent.parent / "data" / ".hf_no_token")
+        "HF_TOKEN_PATH",
+        str(_Path(__file__).resolve().parent.parent / "data" / ".hf_no_token"),
     )
     _os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
     # Anonymous download is intentional, so hide the "set a HF_TOKEN" warning.

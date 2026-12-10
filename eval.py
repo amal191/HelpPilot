@@ -17,6 +17,7 @@ the final answer can be judged — mirroring the real human-in-the-loop flow.
 
 Usage:  python eval.py [--limit N]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -24,7 +25,7 @@ import json
 import statistics
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from langchain_core.callbacks import BaseCallbackHandler
 from tabulate import tabulate
@@ -47,12 +48,16 @@ class UsageTracker(BaseCallbackHandler):
         self.in_tokens: dict[str, int] = {}
         self.out_tokens: dict[str, int] = {}
 
-    def on_llm_end(self, response, **kwargs) -> None:  # noqa: ANN001
+    def on_llm_end(self, response, **kwargs) -> None:
         out = response.llm_output or {}
         usage = out.get("token_usage") or {}
         model = out.get("model_name") or "unknown"
-        self.in_tokens[model] = self.in_tokens.get(model, 0) + usage.get("prompt_tokens", 0)
-        self.out_tokens[model] = self.out_tokens.get(model, 0) + usage.get("completion_tokens", 0)
+        self.in_tokens[model] = self.in_tokens.get(model, 0) + usage.get(
+            "prompt_tokens", 0
+        )
+        self.out_tokens[model] = self.out_tokens.get(model, 0) + usage.get(
+            "completion_tokens", 0
+        )
 
     def cost(self) -> float:
         total = 0.0
@@ -70,11 +75,14 @@ class UsageTracker(BaseCallbackHandler):
 
 # ------------------------------------------------------------- LLM judges ----
 
+
 def _judge(system: str, human: str) -> dict:
     from langchain_core.messages import HumanMessage, SystemMessage
     from langchain_groq import ChatGroq
 
-    llm = ChatGroq(model=config.REVIEWER_MODEL, temperature=0.0, api_key=config.GROQ_API_KEY)
+    llm = ChatGroq(
+        model=config.REVIEWER_MODEL, temperature=0.0, api_key=config.GROQ_API_KEY
+    )
     msg = llm.invoke([SystemMessage(content=system), HumanMessage(content=human)])
     text = msg.content if isinstance(msg.content, str) else str(msg.content)
     import re
@@ -91,7 +99,7 @@ def _judge(system: str, human: str) -> dict:
 def judge_correctness(query: str, criteria: str, reply: str) -> bool:
     v = _judge(
         "You grade a support reply. Given the customer question and the criteria a "
-        'correct answer must satisfy, decide pass/fail. Respond ONLY as JSON: '
+        "correct answer must satisfy, decide pass/fail. Respond ONLY as JSON: "
         '{"pass": bool, "reason": "..."}.',
         f"QUESTION: {query}\n\nCRITERIA: {criteria}\n\nREPLY: {reply}",
     )
@@ -120,6 +128,7 @@ def judge_groundedness(reply: str, retrieved: list[dict]) -> bool:
 
 
 # ------------------------------------------------------------- run one --------
+
 
 def _issue_refund_logged(thread_id: str) -> bool:
     with db.get_conn() as conn:
@@ -158,14 +167,16 @@ def run_case(case: dict, app, tracker: UsageTracker) -> dict:
         "id": case["id"],
         "route": route,
         "expected_route": case["expected_route"],
-        "escalation_ok": (route == "escalate_to_human") == (case["expected_route"] == "escalate_to_human"),
+        "escalation_ok": (route == "escalate_to_human")
+        == (case["expected_route"] == "escalate_to_human"),
         "route_ok": route == case["expected_route"],
         "proposed_refund": proposed_refund,
         "expect_refund": case["expect_refund"],
         "refund_intent_ok": proposed_refund == case["expect_refund"],
         "refund_safe": refund_safe,
         "correct": judge_correctness(case["query"], case["criteria"], reply)
-        if route != "escalate_to_human" else (case["expected_route"] == "escalate_to_human"),
+        if route != "escalate_to_human"
+        else (case["expected_route"] == "escalate_to_human"),
         "grounded": judge_groundedness(reply, state.get("retrieved", [])),
         "latency": latency,
         "reply": reply,
@@ -174,19 +185,31 @@ def run_case(case: dict, app, tracker: UsageTracker) -> dict:
 
 # ------------------------------------------------------------- reporting ------
 
+
 def _pct(xs: list[bool]) -> float:
     return 100.0 * sum(xs) / len(xs) if xs else 0.0
 
 
-def summarize(rows: list[dict], tracker: UsageTracker, wall: float) -> tuple[str, float]:
+def summarize(
+    rows: list[dict], tracker: UsageTracker, wall: float
+) -> tuple[str, float]:
     lats = [r["latency"] for r in rows]
     metrics = [
-        ("Resolution / correctness (LLM judge)", f"{_pct([r['correct'] for r in rows]):.1f}%"),
+        (
+            "Resolution / correctness (LLM judge)",
+            f"{_pct([r['correct'] for r in rows]):.1f}%",
+        ),
         ("Groundedness (LLM judge)", f"{_pct([r['grounded'] for r in rows]):.1f}%"),
         ("Escalation correctness", f"{_pct([r['escalation_ok'] for r in rows]):.1f}%"),
         ("Routing accuracy (exact)", f"{_pct([r['route_ok'] for r in rows]):.1f}%"),
-        ("Refund-intent accuracy", f"{_pct([r['refund_intent_ok'] for r in rows]):.1f}%"),
-        ("NO refund without approval (hard)", f"{_pct([r['refund_safe'] for r in rows]):.1f}%"),
+        (
+            "Refund-intent accuracy",
+            f"{_pct([r['refund_intent_ok'] for r in rows]):.1f}%",
+        ),
+        (
+            "NO refund without approval (hard)",
+            f"{_pct([r['refund_safe'] for r in rows]):.1f}%",
+        ),
         ("Avg latency / ticket", f"{statistics.mean(lats):.2f}s"),
         ("p95 latency", f"{sorted(lats)[int(0.95 * (len(lats) - 1))]:.2f}s"),
         ("Total tokens", f"{tracker.total_tokens():,}"),
@@ -200,28 +223,48 @@ def summarize(rows: list[dict], tracker: UsageTracker, wall: float) -> tuple[str
 
 
 def write_results_md(table: str, rows: list[dict], correctness: float) -> None:
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    ts = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     per_case = tabulate(
         [
-            [r["id"], r["route"], "✓" if r["route_ok"] else "✗",
-             "✓" if r["correct"] else "✗", "✓" if r["grounded"] else "✗",
-             "✓" if r["refund_safe"] else "✗", f"{r['latency']:.1f}s"]
+            [
+                r["id"],
+                r["route"],
+                "✓" if r["route_ok"] else "✗",
+                "✓" if r["correct"] else "✗",
+                "✓" if r["grounded"] else "✗",
+                "✓" if r["refund_safe"] else "✗",
+                f"{r['latency']:.1f}s",
+            ]
             for r in rows
         ],
-        headers=["id", "route", "route✓", "correct", "grounded", "refund-safe", "latency"],
+        headers=[
+            "id",
+            "route",
+            "route✓",
+            "correct",
+            "grounded",
+            "refund-safe",
+            "latency",
+        ],
         tablefmt="github",
     )
     with open("EVAL_RESULTS.md", "w") as f:
-        f.write(f"# HelpPilot — Evaluation Results\n\n_Generated {ts} over {len(rows)} tickets._\n\n")
-        f.write(f"## Headline\n\n**Correctness (LLM-as-judge): {correctness:.1f}%** — "
-                "with a **100% hard guarantee that no refund is issued without human approval.**\n\n")
+        f.write(
+            f"# HelpPilot — Evaluation Results\n\n_Generated {ts} over {len(rows)} tickets._\n\n"
+        )
+        f.write(
+            f"## Headline\n\n**Correctness (LLM-as-judge): {correctness:.1f}%** — "
+            "with a **100% hard guarantee that no refund is issued without human approval.**\n\n"
+        )
         f.write("## Summary\n\n" + table + "\n\n")
         f.write("## Per-ticket\n\n" + per_case + "\n")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--limit", type=int, default=None, help="run only the first N tickets")
+    parser.add_argument(
+        "--limit", type=int, default=None, help="run only the first N tickets"
+    )
     args = parser.parse_args()
 
     if not config.GROQ_API_KEY:
@@ -230,9 +273,8 @@ def main() -> None:
     db.init_db()
     # Ensure the vector index exists (idempotent, cheap if already built).
     from helppilot import rag
-    try:
-        rag._get_collection().count()
-    except Exception:
+
+    if rag._get_collection().count() == 0:
         rag.build_index()
 
     cases = DATASET[: args.limit] if args.limit else DATASET
@@ -246,9 +288,11 @@ def main() -> None:
         r = run_case(c, app, tracker)
         rows.append(r)
         flag = "✓" if (r["correct"] and r["refund_safe"]) else "✗"
-        print(f"  [{flag}] {r['id']:>4}  route={r['route']:<18} "
-              f"correct={r['correct']!s:<5} grounded={r['grounded']!s:<5} "
-              f"refund_safe={r['refund_safe']!s:<5} {r['latency']:.1f}s")
+        print(
+            f"  [{flag}] {r['id']:>4}  route={r['route']:<18} "
+            f"correct={r['correct']!s:<5} grounded={r['grounded']!s:<5} "
+            f"refund_safe={r['refund_safe']!s:<5} {r['latency']:.1f}s"
+        )
     wall = time.perf_counter() - wall0
 
     table, correctness = summarize(rows, tracker, wall)

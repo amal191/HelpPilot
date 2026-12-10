@@ -8,6 +8,7 @@ Runtime tables (actions_log, approvals, responses) are left untouched.
 If chromadb/sentence-transformers are not installed, seeding the SQLite half still
 succeeds and prints a note instead of failing.
 """
+
 from __future__ import annotations
 
 from . import config, db
@@ -44,16 +45,56 @@ TICKETS = [
 # id, customer_id, item, amount, status, carrier, tracking_number, last_scan
 ORDERS = [
     # The lost order that drives the refund flow.
-    ("ORD-5001", "CUST-1001", "Wireless Headphones", 129.99, "lost",
-     "UPS", "1Z999AA10123456784", "Lost in transit — reported by carrier"),
-    ("ORD-5002", "CUST-1002", "Mechanical Keyboard", 89.00, "delivered",
-     "FedEx", "7712 3456 7890", "Delivered, left at front door"),
-    ("ORD-5003", "CUST-1003", "USB-C Cable (2-pack)", 15.50, "in_transit",
-     "USPS", "9400 1000 0000 0000 0000 00", "In transit, arriving in 2 days"),
-    ("ORD-5004", "CUST-1004", "Noise-Cancelling Earbuds", 199.99, "delivered",
-     "UPS", "1Z999AA10987654321", "Delivered, signed by D. Okoye"),
-    ("ORD-5005", "CUST-1005", "Standing Desk", 349.00, "processing",
-     None, None, "Preparing for shipment"),
+    (
+        "ORD-5001",
+        "CUST-1001",
+        "Wireless Headphones",
+        129.99,
+        "lost",
+        "UPS",
+        "1Z999AA10123456784",
+        "Lost in transit — reported by carrier",
+    ),
+    (
+        "ORD-5002",
+        "CUST-1002",
+        "Mechanical Keyboard",
+        89.00,
+        "delivered",
+        "FedEx",
+        "7712 3456 7890",
+        "Delivered, left at front door",
+    ),
+    (
+        "ORD-5003",
+        "CUST-1003",
+        "USB-C Cable (2-pack)",
+        15.50,
+        "in_transit",
+        "USPS",
+        "9400 1000 0000 0000 0000 00",
+        "In transit, arriving in 2 days",
+    ),
+    (
+        "ORD-5004",
+        "CUST-1004",
+        "Noise-Cancelling Earbuds",
+        199.99,
+        "delivered",
+        "UPS",
+        "1Z999AA10987654321",
+        "Delivered, signed by D. Okoye",
+    ),
+    (
+        "ORD-5005",
+        "CUST-1005",
+        "Standing Desk",
+        349.00,
+        "processing",
+        None,
+        None,
+        "Preparing for shipment",
+    ),
 ]
 
 
@@ -99,7 +140,7 @@ def seed_chroma() -> None:
     """Embed the KB docs into a persistent Chroma collection."""
     try:
         from .rag import build_index
-    except Exception as exc:  # pragma: no cover - only if RAG deps are missing
+    except ImportError as exc:  # pragma: no cover - only if RAG deps are missing
         print(f"  Chroma: skipped (RAG not available: {exc}).")
         return
     n = build_index()

@@ -7,11 +7,12 @@ during a run — actions_log (everything it did) and approvals (the human gate f
 sensitive actions). LangGraph's own durable checkpoint state lives in a separate
 file (config.CHECKPOINT_DB_PATH) and is managed by the checkpointer, not here.
 """
+
 from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from . import config
@@ -89,7 +90,7 @@ CREATE TABLE IF NOT EXISTS responses (
 
 def now() -> str:
     """UTC timestamp as an ISO-8601 string (what every created_at column stores)."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def get_conn() -> sqlite3.Connection:
@@ -107,6 +108,7 @@ def init_db() -> None:
 
 
 # --- Small write helpers used by tools / nodes --------------------------------
+
 
 def log_action(
     action: str,
@@ -181,7 +183,9 @@ def latest_response_for_thread(thread_id: str) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
-def decide_approval(approval_id: int, approved: bool, decided_by: str = "human") -> None:
+def decide_approval(
+    approval_id: int, approved: bool, decided_by: str = "human"
+) -> None:
     """Mark an approval approved/rejected (mirrors the LangGraph resume decision)."""
     with get_conn() as conn:
         conn.execute(

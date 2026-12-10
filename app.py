@@ -18,6 +18,7 @@ happen seconds or hours later, from this other view or process.
 
 Run:  streamlit run app.py
 """
+
 from __future__ import annotations
 
 import uuid
@@ -31,6 +32,7 @@ st.set_page_config(page_title="HelpPilot", page_icon="🛟", layout="wide")
 
 # ------------------------------------------------------------- cached data ---
 
+
 @st.cache_resource
 def get_app():
     """One compiled graph (with its SQLite checkpointer) shared across reruns."""
@@ -41,22 +43,31 @@ def get_app():
 @st.cache_data
 def list_customers() -> list[tuple[str, str]]:
     with db.get_conn() as conn:
-        return [(r["id"], r["name"]) for r in conn.execute("SELECT id, name FROM customers ORDER BY id")]
+        return [
+            (r["id"], r["name"])
+            for r in conn.execute("SELECT id, name FROM customers ORDER BY id")
+        ]
 
 
 @st.cache_data
 def customer_name(customer_id: str) -> str:
     with db.get_conn() as conn:
-        row = conn.execute("SELECT name FROM customers WHERE id = ?", (customer_id,)).fetchone()
+        row = conn.execute(
+            "SELECT name FROM customers WHERE id = ?", (customer_id,)
+        ).fetchone()
     return row["name"] if row else customer_id
 
 
 @st.cache_data
 def orders_for(customer_id: str) -> list[dict]:
     with db.get_conn() as conn:
-        return [dict(r) for r in conn.execute(
-            "SELECT id, item, amount, status FROM orders WHERE customer_id = ? ORDER BY id",
-            (customer_id,))]
+        return [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, item, amount, status FROM orders WHERE customer_id = ? ORDER BY id",
+                (customer_id,),
+            )
+        ]
 
 
 # Suggested prompt per order status, so testing is copy-paste.
@@ -72,7 +83,7 @@ def new_thread() -> None:
     """Start a fresh conversation thread for the customer view."""
     st.session_state.thread_id = f"ui-{uuid.uuid4().hex[:8]}"
     st.session_state.messages = []
-    st.session_state.awaiting = []      # threads parked in the staff queue
+    st.session_state.awaiting = []  # threads parked in the staff queue
     st.session_state.last_state = {}
 
 
@@ -97,6 +108,7 @@ app = get_app()
 
 # ============================================================= CUSTOMER =======
 
+
 def check_for_updates() -> int:
     """Surface resolved refunds as follow-up messages (the async notification).
 
@@ -115,7 +127,9 @@ def check_for_updates() -> int:
             continue
         resp = db.latest_response_for_thread(item["thread_id"])
         if resp:
-            st.session_state.messages.append({"role": "assistant", "content": "📬 " + resp["reply"]})
+            st.session_state.messages.append(
+                {"role": "assistant", "content": "📬 " + resp["reply"]}
+            )
             surfaced += 1
         else:
             still_waiting.append(item)  # decided but not yet persisted; check again
@@ -137,15 +151,19 @@ def render_customer(customer_id: str) -> None:
 
     if st.session_state.awaiting:
         n = len(st.session_state.awaiting)
-        st.info(f"⏳ {n} request{'s' if n > 1 else ''} with our team. "
-                "You can keep chatting — we'll post the outcome here.")
+        st.info(
+            f"⏳ {n} request{'s' if n > 1 else ''} with our team. "
+            "You can keep chatting — we'll post the outcome here."
+        )
         if st.button("🔄 Check for updates"):
             st.rerun()
 
     if prompt := st.chat_input("Ask about an order, refund, or policy…"):
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.spinner("Thinking… (triage → solver → review)"):
-            res = graph.run_turn(prompt, customer_id, st.session_state.thread_id, app=app)
+            res = graph.run_turn(
+                prompt, customer_id, st.session_state.thread_id, app=app
+            )
         st.session_state.last_state = res.get("state", {})
 
         if res["status"] == "interrupted":
@@ -160,25 +178,34 @@ def render_customer(customer_id: str) -> None:
                 "to wait."
             )
             st.session_state.messages.append({"role": "assistant", "content": ack})
-            st.session_state.awaiting.append({
-                "thread_id": st.session_state.thread_id,
-                "ref": ref,
-                "order_id": info.get("order_id"),
-                "amount": info.get("amount"),
-            })
+            st.session_state.awaiting.append(
+                {
+                    "thread_id": st.session_state.thread_id,
+                    "ref": ref,
+                    "order_id": info.get("order_id"),
+                    "amount": info.get("amount"),
+                }
+            )
             st.session_state.thread_id = f"ui-{uuid.uuid4().hex[:8]}"  # rotate
         else:
             st.session_state.messages.append(
-                {"role": "assistant", "content": res["state"].get("final_reply", "(no reply)")})
+                {
+                    "role": "assistant",
+                    "content": res["state"].get("final_reply", "(no reply)"),
+                }
+            )
         st.rerun()
 
 
 # ================================================================ STAFF ========
 
+
 def render_staff() -> None:
     st.title("🧑‍💼 Staff — Approval Queue")
-    st.caption("Sensitive actions the AI proposed. Approve to execute the refund; "
-               "reject to decline. Each decision resumes a durable, paused agent run.")
+    st.caption(
+        "Sensitive actions the AI proposed. Approve to execute the refund; "
+        "reject to decline. Each decision resumes a durable, paused agent run."
+    )
 
     pending = db.get_pending_approvals()
     if not pending:
@@ -199,11 +226,16 @@ def render_staff() -> None:
 
         with st.container(border=True):
             st.markdown(
-                f"### 💸 Refund ${payload.get('amount')} — order `{payload.get('order_id')}`")
-            st.markdown(f"**Customer:** {customer_name(cust_id)} (`{cust_id}`) · "
-                        f"ref **A-{p['id']}** · thread `{thread_id}`")
+                f"### 💸 Refund ${payload.get('amount')} — order `{payload.get('order_id')}`"
+            )
+            st.markdown(
+                f"**Customer:** {customer_name(cust_id)} (`{cust_id}`) · "
+                f"ref **A-{p['id']}** · thread `{thread_id}`"
+            )
             if proposed:
-                with st.expander("🤖 What the AI drafted for the customer", expanded=True):
+                with st.expander(
+                    "🤖 What the AI drafted for the customer", expanded=True
+                ):
                     st.markdown(proposed)
             if citations:
                 st.caption("Grounded in: " + ", ".join(f"`{c}`" for c in citations))
@@ -211,12 +243,16 @@ def render_staff() -> None:
             c1, c2, _ = st.columns([1, 1, 3])
             if c1.button("✅ Approve", key=f"ap-{p['id']}", type="primary"):
                 with st.spinner("Issuing refund and finalizing reply…"):
-                    graph.resume_turn(thread_id, approved=True, decided_by="staff", app=app)
+                    graph.resume_turn(
+                        thread_id, approved=True, decided_by="staff", app=app
+                    )
                 st.toast(f"Approved A-{p['id']} — refund issued.", icon="✅")
                 st.rerun()
             if c2.button("❌ Reject", key=f"rj-{p['id']}"):
                 with st.spinner("Declining and finalizing reply…"):
-                    graph.resume_turn(thread_id, approved=False, decided_by="staff", app=app)
+                    graph.resume_turn(
+                        thread_id, approved=False, decided_by="staff", app=app
+                    )
                 st.toast(f"Rejected A-{p['id']}.", icon="❌")
                 st.rerun()
 
@@ -228,7 +264,8 @@ with st.sidebar:
     st.caption("LangGraph · Groq · Chroma+reranker · LangSmith")
 
     st.session_state.role = st.radio(
-        "View as", ["👤 Customer", "🧑‍💼 Staff"],
+        "View as",
+        ["👤 Customer", "🧑‍💼 Staff"],
         index=0 if st.session_state.role == "👤 Customer" else 1,
         help="Two humans, one agent: customers chat; staff approve sensitive actions.",
     )
@@ -243,7 +280,9 @@ with st.sidebar:
     if is_customer:
         customers = list_customers()
         labels = [f"{cid} — {name}" for cid, name in customers]
-        idx = st.selectbox("You are", range(len(customers)), format_func=lambda i: labels[i])
+        idx = st.selectbox(
+            "You are", range(len(customers)), format_func=lambda i: labels[i]
+        )
         new_id = customers[idx][0]
         # Switching customer starts a clean conversation.
         if st.session_state.get("customer_id") != new_id:
@@ -258,10 +297,17 @@ with st.sidebar:
         # Test-data cheat sheet: this customer's orders + copy-paste prompts.
         st.divider()
         st.subheader("🧪 This customer's orders")
-        status_emoji = {"lost": "📦❌", "in_transit": "🚚", "delivered": "✅", "processing": "⏳"}
+        status_emoji = {
+            "lost": "📦❌",
+            "in_transit": "🚚",
+            "delivered": "✅",
+            "processing": "⏳",
+        }
         for o in orders_for(customer_id):
-            st.markdown(f"{status_emoji.get(o['status'], '•')} **{o['id']}** — {o['item']} "
-                        f"· ${o['amount']:.2f} · `{o['status']}`")
+            st.markdown(
+                f"{status_emoji.get(o['status'], '•')} **{o['id']}** — {o['item']} "
+                f"· ${o['amount']:.2f} · `{o['status']}`"
+            )
             if _SUGGEST.get(o["status"]):
                 st.caption(f"try: “{_SUGGEST[o['status']].format(oid=o['id'])}”")
 
@@ -269,7 +315,9 @@ with st.sidebar:
             for cid, name in list_customers():
                 st.markdown(f"**{cid} — {name}**")
                 for o in orders_for(cid):
-                    st.caption(f"{o['id']} · {o['item']} · ${o['amount']:.2f} · {o['status']}")
+                    st.caption(
+                        f"{o['id']} · {o['item']} · ${o['amount']:.2f} · {o['status']}"
+                    )
 
         # Trace panel: mirrors the LangSmith trace for the last turn.
         st.divider()
@@ -283,10 +331,14 @@ with st.sidebar:
             for tc in state.get("tool_calls") or []:
                 st.markdown(f"- `{tc['name']}` {tc.get('args', {})}")
             if state.get("citations"):
-                st.markdown("**Citations:** " + ", ".join(f"`{c}`" for c in state["citations"]))
+                st.markdown(
+                    "**Citations:** " + ", ".join(f"`{c}`" for c in state["citations"])
+                )
             review = state.get("review") or {}
             if review:
-                st.markdown(f"**Reviewer:** {'✅ approved' if review.get('approved') else '❌ rejected'}")
+                st.markdown(
+                    f"**Reviewer:** {'✅ approved' if review.get('approved') else '❌ rejected'}"
+                )
 
     st.divider()
     if config.setup_tracing():

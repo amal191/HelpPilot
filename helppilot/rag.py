@@ -11,6 +11,7 @@ The pipeline:
 Models are loaded lazily and cached at module level, so the reranker is only built
 the first time it's used.
 """
+
 from __future__ import annotations
 
 import re
@@ -86,10 +87,15 @@ def _chunk(text: str, max_chars: int = 350) -> list[str]:
 def build_index() -> int:
     """Drop and rebuild the Chroma collection from KB_DOCS. Returns chunk count."""
     client = _get_client()
-    try:
+
+    collections = client.list_collections()
+    collection_names = [
+        getattr(collection, "name", collection) for collection in collections
+    ]
+
+    if config.CHROMA_COLLECTION in collection_names:
         client.delete_collection(config.CHROMA_COLLECTION)
-    except Exception:
-        pass
+
     # Force the module-level handle to re-create the (now empty) collection.
     global _collection
     _collection = None
@@ -98,9 +104,10 @@ def build_index() -> int:
     ids, docs, metas = [], [], []
     for doc in KB_DOCS:
         for i, chunk in enumerate(_chunk(doc["text"])):
-            ids.append(f'{doc["id"]}::{i}')
+            ids.append(f"{doc['id']}::{i}")
             docs.append(chunk)
             metas.append({"doc_id": doc["id"], "title": doc["title"], "chunk": i})
+
     col.add(ids=ids, documents=docs, metadatas=metas)
     return len(ids)
 
@@ -115,9 +122,9 @@ def retrieve(query: str, k: int = 3, fetch_k: int = 8) -> list[dict]:
         return []
 
     scores = _get_reranker().predict([(query, d) for d in docs])
-    ranked = sorted(
-        zip(scores, docs, metas), key=lambda x: float(x[0]), reverse=True
-    )[:k]
+    ranked = sorted(zip(scores, docs, metas), key=lambda x: float(x[0]), reverse=True)[
+        :k
+    ]
     return [
         {
             "doc_id": m["doc_id"],

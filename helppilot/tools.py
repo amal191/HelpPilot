@@ -14,6 +14,7 @@ Two facts about the design:
     create_refund_draft; the graph runs issue_refund itself, but only after the
     human approval interrupt resolves. That separation is what keeps refunds safe.
 """
+
 from __future__ import annotations
 
 import contextvars
@@ -24,7 +25,9 @@ from langchain_core.tools import tool
 from . import db, rag
 
 # Per-run context so tools can log against the active thread/customer.
-_run_ctx: contextvars.ContextVar[dict] = contextvars.ContextVar("run_ctx", default={})
+_run_ctx: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "run_ctx", default=None
+)
 
 
 def set_run_context(thread_id: str | None, customer_id: str | None) -> None:
@@ -32,7 +35,7 @@ def set_run_context(thread_id: str | None, customer_id: str | None) -> None:
 
 
 def _ctx() -> dict:
-    return _run_ctx.get()
+    return _run_ctx.get() or {}
 
 
 def _log(action: str, payload: dict, result: dict) -> None:
@@ -47,6 +50,7 @@ def _log(action: str, payload: dict, result: dict) -> None:
 
 
 # --- Mocked external tools (read from SQLite) ---------------------------------
+
 
 @tool
 def get_order(order_id: str) -> str:
@@ -88,7 +92,11 @@ def check_refund_policy(query: str) -> str:
     This is the REAL retrieval tool: Chroma recall + cross-encoder rerank.
     """
     results = rag.retrieve(query, k=3)
-    _log("check_refund_policy", {"query": query}, {"doc_ids": [r["doc_id"] for r in results]})
+    _log(
+        "check_refund_policy",
+        {"query": query},
+        {"doc_ids": [r["doc_id"] for r in results]},
+    )
     return json.dumps({"results": results})
 
 
@@ -120,16 +128,25 @@ def log_to_crm(customer_id: str, note: str) -> str:
 
 # Tools exposed to the solver's ReAct loop. Note the deliberate absence of
 # issue_refund and send_reply — those are graph-executed, not model-callable.
-SOLVER_TOOLS = [get_order, get_tracking, check_refund_policy, create_refund_draft, log_to_crm]
+SOLVER_TOOLS = [
+    get_order,
+    get_tracking,
+    check_refund_policy,
+    create_refund_draft,
+    log_to_crm,
+]
 SOLVER_TOOLS_BY_NAME = {t.name: t for t in SOLVER_TOOLS}
 
 
 # --- Sensitive / deterministic tools executed by the graph --------------------
 
+
 def issue_refund(order_id: str, amount: float, thread_id: str | None = None) -> dict:
     """SENSITIVE: actually issue a refund. Only the graph calls this, post-approval."""
     with db.get_conn() as conn:
-        row = conn.execute("SELECT customer_id, amount FROM orders WHERE id = ?", (order_id,)).fetchone()
+        row = conn.execute(
+            "SELECT customer_id, amount FROM orders WHERE id = ?", (order_id,)
+        ).fetchone()
     customer_id = row["customer_id"] if row else None
     result = {
         "refund_id": f"RF-{order_id}",
@@ -138,14 +155,25 @@ def issue_refund(order_id: str, amount: float, thread_id: str | None = None) -> 
         "status": "refunded",
     }
     db.log_action(
-        "issue_refund", {"order_id": order_id, "amount": amount}, result,
-        thread_id=thread_id, customer_id=customer_id,
+        "issue_refund",
+        {"order_id": order_id, "amount": amount},
+        result,
+        thread_id=thread_id,
+        customer_id=customer_id,
     )
     return result
 
 
-def send_reply(text: str, thread_id: str | None = None, customer_id: str | None = None) -> dict:
+def send_reply(
+    text: str, thread_id: str | None = None, customer_id: str | None = None
+) -> dict:
     """Deterministic 'send'. The respond node uses this to dispatch the final reply."""
     result = {"status": "sent", "chars": len(text)}
-    db.log_action("send_reply", {"text": text}, result, thread_id=thread_id, customer_id=customer_id)
+    db.log_action(
+        "send_reply",
+        {"text": text},
+        result,
+        thread_id=thread_id,
+        customer_id=customer_id,
+    )
     return result
