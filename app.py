@@ -37,6 +37,7 @@ st.set_page_config(page_title="HelpPilot", page_icon="🛟", layout="wide")
 def get_app():
     """One compiled graph (with its SQLite checkpointer) shared across reruns."""
     db.init_db()
+    db.seed_demo_data()
     return graph.get_app()
 
 
@@ -164,6 +165,7 @@ def render_customer(customer_id: str) -> None:
             res = graph.run_turn(
                 prompt, customer_id, st.session_state.thread_id, app=app
             )
+
         st.session_state.last_state = res.get("state", {})
 
         if res["status"] == "interrupted":
@@ -276,42 +278,66 @@ with st.sidebar:
     if queue_depth:
         st.warning(f"🔔 {queue_depth} approval(s) in the staff queue")
 
-    customer_id = None
-    if is_customer:
-        customers = list_customers()
-        labels = [f"{cid} — {name}" for cid, name in customers]
-        idx = st.selectbox(
-            "You are", range(len(customers)), format_func=lambda i: labels[i]
+
+customer_id = None
+
+if is_customer:
+    customers = list_customers()
+
+    if not customers:
+        st.error("No customers found in the database.")
+        st.stop()
+
+    labels = [f"{cid} — {name}" for cid, name in customers]
+
+    idx = st.selectbox(
+        "You are",
+        range(len(customers)),
+        format_func=lambda i: labels[i],
+    )
+
+    new_id = customers[idx][0]
+
+    # Switching customer starts a clean conversation.
+    if st.session_state.get("customer_id") != new_id:
+        st.session_state.customer_id = new_id
+        new_thread()
+
+    customer_id = new_id
+
+    if st.button("🔄 New conversation", use_container_width=True):
+        new_thread()
+        st.rerun()
+
+    # Test-data cheat sheet: this customer's orders + copy-paste prompts.
+    st.divider()
+    st.subheader("🧪 This customer's orders")
+
+    status_emoji = {
+        "lost": "📦❌",
+        "in_transit": "🚚",
+        "delivered": "✅",
+        "processing": "⏳",
+    }
+
+    for o in orders_for(customer_id):
+        st.markdown(
+            f"{status_emoji.get(o['status'], '•')} **{o['id']}** — {o['item']} "
+            f"· ${o['amount']:.2f} · `{o['status']}`"
         )
-        new_id = customers[idx][0]
-        # Switching customer starts a clean conversation.
-        if st.session_state.get("customer_id") != new_id:
-            st.session_state.customer_id = new_id
-            new_thread()
-        customer_id = new_id
 
-        if st.button("🔄 New conversation", use_container_width=True):
-            new_thread()
-            st.rerun()
+        if _SUGGEST.get(o["status"]):
+            st.caption(f"try: “{_SUGGEST[o['status']].format(oid=o['id'])}”")
 
-        # Test-data cheat sheet: this customer's orders + copy-paste prompts.
-        st.divider()
-        st.subheader("🧪 This customer's orders")
-        status_emoji = {
-            "lost": "📦❌",
-            "in_transit": "🚚",
-            "delivered": "✅",
-            "processing": "⏳",
-        }
-        for o in orders_for(customer_id):
-            st.markdown(
-                f"{status_emoji.get(o['status'], '•')} **{o['id']}** — {o['item']} "
-                f"· ${o['amount']:.2f} · `{o['status']}`"
-            )
-            if _SUGGEST.get(o["status"]):
-                st.caption(f"try: “{_SUGGEST[o['status']].format(oid=o['id'])}”")
+    with st.expander("📚 All test data (every customer & order)"):
+        for cid, name in list_customers():
+            st.markdown(f"**{cid} — {name}**")
 
-        with st.expander("📚 All test data (every customer & order)"):
+            for o in orders_for(cid):
+                st.caption(
+                    f"{o['id']} · {o['item']} · ${o['amount']:.2f} · {o['status']}"
+                )
+
             for cid, name in list_customers():
                 st.markdown(f"**{cid} — {name}**")
                 for o in orders_for(cid):

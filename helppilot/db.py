@@ -107,6 +107,89 @@ def init_db() -> None:
         conn.executescript(SCHEMA)
 
 
+def seed_demo_data() -> None:
+    """Insert demo customers and orders only when the database is empty."""
+    with get_conn() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
+
+        if count > 0:
+            return
+
+        timestamp = now()
+
+        customers = [
+            ("C001", "Alice Johnson", "alice@example.com", timestamp),
+            ("C002", "Bob Smith", "bob@example.com", timestamp),
+            ("C003", "Sarah Williams", "sarah@example.com", timestamp),
+        ]
+
+        conn.executemany(
+            """
+            INSERT OR IGNORE INTO customers (id, name, email, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            customers,
+        )
+
+        orders = [
+            (
+                "ORD-001",
+                "C001",
+                "Wireless Headphones",
+                89.99,
+                "delivered",
+                "DHL",
+                "DHL001",
+                "Delivered to customer",
+                timestamp,
+            ),
+            (
+                "ORD-002",
+                "C001",
+                "Smart Watch",
+                149.99,
+                "lost",
+                "FedEx",
+                "FDX002",
+                "Package missing in transit",
+                timestamp,
+            ),
+            (
+                "ORD-003",
+                "C002",
+                "Laptop Stand",
+                45.00,
+                "in_transit",
+                "UPS",
+                "UPS003",
+                "Package arrived at local facility",
+                timestamp,
+            ),
+            (
+                "ORD-004",
+                "C003",
+                "Mechanical Keyboard",
+                79.99,
+                "processing",
+                "DHL",
+                "DHL004",
+                "Order received and being prepared",
+                timestamp,
+            ),
+        ]
+
+        conn.executemany(
+            """
+            INSERT OR IGNORE INTO orders (
+                id, customer_id, item, amount, status,
+                carrier, tracking_number, last_scan, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            orders,
+        )
+
+
 # --- Small write helpers used by tools / nodes --------------------------------
 
 

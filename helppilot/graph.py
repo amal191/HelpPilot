@@ -41,6 +41,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import Command, interrupt
 
+from unipilot import university_tools
+
 from . import config, db, tools
 
 config.setup_tracing()  # enable LangSmith before any model is built
@@ -60,6 +62,8 @@ class AgentState(TypedDict, total=False):
     query: str
     customer_id: str
     thread_id: str
+    domain: str
+    student_id: str
     # triage
     route: str
     triage_reason: str
@@ -192,7 +196,6 @@ def triage_node(state: AgentState) -> dict:
 
 
 SOLVER_SYSTEM = """You are HelpPilot, a careful customer-support agent.
-
 SCOPE DISCIPLINE (most important rule):
 - Only address the customer's most recent message. Do the minimum needed to help.
 - NEVER propose a refund, create a draft, or take any account action the customer
@@ -224,6 +227,141 @@ Always:
 
 Write the customer-facing reply as plain text (no JSON)."""
 
+UNIVERSITY_SOLVER_SYSTEM = """You are UniPilot, a helpful university support assistant.
+
+SCOPE:
+- Help students with their own academic profile and enrolled courses.
+- Help students create academic, administrative, or technical support tickets.
+- Never reveal another student's information.
+- Never invent grades, courses, schedules, or university policies.
+- Only use the university tools provided to retrieve information or create tickets.
+- Never ask the student to provide another student's ID.
+- If a request is outside your capabilities, explain the limitation politely.
+
+TOOLS:
+- get_my_profile: retrieve the authenticated student's profile.
+- get_my_courses: retrieve the authenticated student's courses.
+- create_support_ticket: create a support ticket for the authenticated student.
+
+Use tools when the student requests account-specific information or ticket creation.
+Do not call tools unnecessarily for greetings or general conversation.
+
+Write the final response in clear, friendly language.
+"""
+
+
+def _university_solver_node(state: AgentState) -> dict:
+    """Execute UniPilot tools using the authenticated student's identity."""
+    student_id = state.get("student_id")
+
+    if not student_id:
+        raise PermissionError("An authenticated student is required.")
+
+    active_tools = university_tools.UNIVERSITY_TOOLS
+    model = _llm(config.SOLVER_MODEL).bind_tools(active_tools)
+
+    messages: list[Any] = [
+        SystemMessage(content=UNIVERSITY_SOLVER_SYSTEM),
+    ]
+    messages.extend(_history(state))
+
+    tool_calls: list[dict] = []
+    ai: AIMessage | None = None
+
+    with university_tools.authenticated_student(student_id):
+        for _ in range(MAX_SOLVER_STEPS):
+            ai: AIMessage = model.invoke(messages)
+
+            if not ai.tool_calls:
+                break
+
+            # Preserve the assistant's tool-call message.
+            messages.append(ai)
+
+            for call in ai.tool_calls:
+                name = call["name"]
+                args = call["args"]
+
+                tool_calls.append({"name": name, "args": args})
+
+                if name not in university_tools.UNIVERSITY_TOOLS_BY_NAME:
+                    raise ValueError(f"Unknown UniPilot tool: {name}")
+
+                out = university_tools.UNIVERSITY_TOOLS_BY_NAME[name].invoke(args)
+
+                messages.append(
+                    ToolMessage(
+                        content=str(out),
+                        tool_call_id=call["id"],
+                        name=name,
+                    )
+                )
+    proposed = ""
+
+    if ai is not None:
+        if isinstance(ai.content, str):
+            proposed = ai.content.strip()
+        elif isinstance(ai.content, list):
+            proposed = " ".join(
+                block.get("text", "")
+                for block in ai.content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ).strip()
+
+    if not proposed:
+        print("[DEBUG] UniPilot returned empty content. Generating fallback...")
+
+        tool_results = [
+            str(message.content)
+            for message in messages
+            if isinstance(message, ToolMessage)
+        ]
+
+        customer_messages = [
+            message for message in messages if isinstance(message, HumanMessage)
+        ]
+
+        final_messages = [
+            SystemMessage(
+                content=(
+                    "You are UniPilot, a helpful university support assistant. "
+                    "Answer the student using their conversation and university tool results. "
+                    "Never invent student profiles, courses, grades, or university policies. "
+                    "Never claim a support ticket was created unless a tool confirms it. "
+                    "If information is insufficient, explain what information is unavailable "
+                    "or what the student should do next."
+                )
+            ),
+            *customer_messages,
+            HumanMessage(
+                content=(
+                    "Here are the results returned by the support tools:\n"
+                    + "\n".join(tool_results)
+                )
+            ),
+        ]
+
+        final_ai = _llm(config.SOLVER_MODEL).invoke(final_messages)
+
+        if isinstance(final_ai.content, str):
+            proposed = final_ai.content.strip()
+        elif isinstance(final_ai.content, list):
+            proposed = " ".join(
+                block.get("text", "")
+                for block in final_ai.content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ).strip()
+
+        print("[DEBUG] UniPilot fallback response:", repr(proposed))
+
+    return {
+        "retrieved": [],
+        "tool_calls": tool_calls,
+        "proposed_response": proposed,
+        "proposed_action": None,
+        "citations": [],
+    }
+
 
 def solver_node(state: AgentState) -> dict:
     """LLM (120b) ReAct loop: retrieve, call tools, and propose a reply + action.
@@ -232,6 +370,8 @@ def solver_node(state: AgentState) -> dict:
     simple policy question) gets ONLY policy retrieval — it structurally cannot look up
     orders or draft refunds, so a "hello" can never turn into a refund proposal.
     """
+    if state.get("domain") == "university":
+        return _university_solver_node(state)
     tools.set_run_context(state.get("thread_id"), state.get("customer_id"))
     if state.get("route") == "answer_directly":
         active_tools = [tools.check_refund_policy]
@@ -271,15 +411,87 @@ def solver_node(state: AgentState) -> dict:
             name, args = call["name"], call["args"]
             tool_calls.append({"name": name, "args": args})
             out = tools.SOLVER_TOOLS_BY_NAME[name].invoke(args)
+            print(f"[DEBUG] Tool called: {name}")
+            print(f"[DEBUG] Tool arguments: {args}")
+            print(f"[DEBUG] Tool output: {out}")
             # Capture retrieved policy passages for the reviewer's groundedness check.
             if name == "check_refund_policy":
                 try:
                     retrieved.extend(json.loads(out).get("results", []))
                 except json.JSONDecodeError:
                     pass
-            messages.append(ToolMessage(content=out, tool_call_id=call["id"]))
+            messages.append(
+                ToolMessage(
+                    content=str(out),
+                    tool_call_id=call["id"],
+                    name=name,
+                )
+            )
 
-    proposed = ai.content if isinstance(ai.content, str) else str(ai.content)
+    # Extract the assistant's response.
+    if isinstance(ai.content, str):
+        proposed = ai.content.strip()
+    elif isinstance(ai.content, list):
+        proposed = " ".join(
+            block.get("text", "")
+            for block in ai.content
+            if isinstance(block, dict) and block.get("type") == "text"
+        ).strip()
+    else:
+        proposed = str(ai.content).strip()
+
+    # Collect customer messages and support tool results.
+    tool_results = [
+        str(message.content) for message in messages if isinstance(message, ToolMessage)
+    ]
+
+    customer_messages = [
+        message for message in messages if isinstance(message, HumanMessage)
+    ]
+
+    if not proposed:
+        print("[DEBUG] HelpPilot returned empty content. Generating fallback...")
+
+        tool_context = (
+            "\n".join(tool_results)
+            if tool_results
+            else ("No tool results were returned.")
+        )
+
+        final_messages = [
+            SystemMessage(
+                content=(
+                    "You are HelpPilot, a careful customer-support agent. "
+                    "Answer using the customer's messages and the support "
+                    "tool results provided. Never invent order details, "
+                    "policy rules, or completed actions. Never claim a "
+                    "refund was issued unless a tool confirms it. "
+                    "If information is insufficient, explain that "
+                    "human review is needed."
+                )
+            ),
+            *customer_messages,
+            HumanMessage(content="Support tool results:\n" + tool_context),
+        ]
+        print("\n========== HELPPILOT FALLBACK DEBUG ==========")
+        print("[DEBUG] Customer messages:", customer_messages)
+        print("[DEBUG] Tool results:", tool_results)
+        print("[DEBUG] Proposed response:", repr(proposed))
+        print("==============================================")
+        final_ai = _llm(config.SOLVER_MODEL).invoke(final_messages)
+
+        if isinstance(final_ai.content, str):
+            proposed = final_ai.content.strip()
+        elif isinstance(final_ai.content, list):
+            proposed = " ".join(
+                block.get("text", "")
+                for block in final_ai.content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ).strip()
+        else:
+            proposed = str(final_ai.content).strip()
+
+        print("[DEBUG] HelpPilot fallback response:", repr(proposed))
 
     # Did the solver propose a sensitive action? Detect the draft it created.
     proposed_action = None
