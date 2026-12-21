@@ -1,4 +1,3 @@
-
 from unipilot import university_db
 
 
@@ -13,8 +12,22 @@ def seed_university_db():
     ]
 
     students = [
-        ("STU001", "Alice", "Johnson", "alice@university.demo", "Computer Science", 2023),
-        ("STU002", "John", "Smith", "john@university.demo", "Business Administration", 2022),
+        (
+            "STU001",
+            "Alice",
+            "Johnson",
+            "alice@university.demo",
+            "Computer Science",
+            2023,
+        ),
+        (
+            "STU002",
+            "John",
+            "Smith",
+            "john@university.demo",
+            "Business Administration",
+            2022,
+        ),
         ("STU003", "Sarah", "Williams", "sarah@university.demo", "Engineering", 2024),
         ("STU004", "Michael", "Brown", "michael@university.demo", "Mathematics", 2023),
     ]
@@ -49,20 +62,75 @@ def seed_university_db():
                     department_ids[department],
                     year,
                 )
-                for student_id, first_name, last_name, email, department, year
-                in students
+                for student_id, first_name, last_name, email, department, year in students
             ],
         )
 
         courses = [
-            ("CS101", "Introduction to Programming", "Programming fundamentals", "Computer Science", "Fall", "2026-2027"),
-            ("CS102", "Database Systems", "Relational databases and SQL", "Computer Science", "Fall", "2026-2027"),
-            ("CS103", "Artificial Intelligence", "Introduction to AI", "Computer Science", "Spring", "2026-2027"),
-            ("BUS101", "Principles of Management", "Management fundamentals", "Business Administration", "Fall", "2026-2027"),
-            ("BUS102", "Business Analytics", "Data-driven business decisions", "Business Administration", "Spring", "2026-2027"),
-            ("ENG101", "Engineering Mathematics", "Mathematical methods", "Engineering", "Fall", "2026-2027"),
-            ("ENG102", "Programming for Engineers", "Computational engineering", "Engineering", "Spring", "2026-2027"),
-            ("MTH101", "Calculus I", "Differential calculus", "Mathematics", "Fall", "2026-2027"),
+            (
+                "CS101",
+                "Introduction to Programming",
+                "Programming fundamentals",
+                "Computer Science",
+                "Fall",
+                "2026-2027",
+            ),
+            (
+                "CS102",
+                "Database Systems",
+                "Relational databases and SQL",
+                "Computer Science",
+                "Fall",
+                "2026-2027",
+            ),
+            (
+                "CS103",
+                "Artificial Intelligence",
+                "Introduction to AI",
+                "Computer Science",
+                "Spring",
+                "2026-2027",
+            ),
+            (
+                "BUS101",
+                "Principles of Management",
+                "Management fundamentals",
+                "Business Administration",
+                "Fall",
+                "2026-2027",
+            ),
+            (
+                "BUS102",
+                "Business Analytics",
+                "Data-driven business decisions",
+                "Business Administration",
+                "Spring",
+                "2026-2027",
+            ),
+            (
+                "ENG101",
+                "Engineering Mathematics",
+                "Mathematical methods",
+                "Engineering",
+                "Fall",
+                "2026-2027",
+            ),
+            (
+                "ENG102",
+                "Programming for Engineers",
+                "Computational engineering",
+                "Engineering",
+                "Spring",
+                "2026-2027",
+            ),
+            (
+                "MTH101",
+                "Calculus I",
+                "Differential calculus",
+                "Mathematics",
+                "Fall",
+                "2026-2027",
+            ),
         ]
 
         conn.executemany(
@@ -75,11 +143,14 @@ def seed_university_db():
             """,
             [
                 (
-                    course_id, title, description,
-                    department_ids[department], semester, year,
+                    course_id,
+                    title,
+                    description,
+                    department_ids[department],
+                    semester,
+                    year,
                 )
-                for course_id, title, description, department, semester, year
-                in courses
+                for course_id, title, description, department, semester, year in courses
             ],
         )
 

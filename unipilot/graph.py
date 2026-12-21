@@ -1,4 +1,3 @@
-
 """Independent UniPilot conversational agent."""
 
 from typing import Annotated, TypedDict
@@ -10,13 +9,12 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_groq import ChatGroq
-from langgraph.graph import StateGraph, START, END
-from langgraph.graph.message import add_messages
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
 
 from helppilot import config
 from unipilot import university_tools
-
 
 SYSTEM_PROMPT = """
 You are UniPilot, an intelligent university student assistant.
@@ -89,18 +87,13 @@ def student_assistant(state: UniPilotState) -> dict:
     active_tools = university_tools.UNIVERSITY_TOOLS
 
     # Create a lookup for executing tool calls.
-    tools_by_name = {
-        tool.name: tool
-        for tool in active_tools
-    }
+    tools_by_name = {tool.name: tool for tool in active_tools}
 
     tool_model = model.bind_tools(active_tools)
 
     # Execute tools only within the authenticated student context.
     with university_tools.authenticated_student(student_id):
-
         for _ in range(5):
-
             ai = tool_model.invoke(messages)
 
             # No more tool calls: return the assistant response.
@@ -111,16 +104,13 @@ def student_assistant(state: UniPilotState) -> dict:
 
             # Execute requested tools.
             for call in ai.tool_calls:
-
                 name = call["name"]
                 args = call["args"]
 
                 tool = tools_by_name.get(name)
 
                 if tool is None:
-                    raise ValueError(
-                        f"Unknown UniPilot tool: {name}"
-                    )
+                    raise ValueError(f"Unknown UniPilot tool: {name}")
 
                 result = tool.invoke(args)
 
@@ -153,9 +143,7 @@ def build_unipilot_graph():
     # Keeps conversation history between turns.
     checkpointer = MemorySaver()
 
-    return builder.compile(
-        checkpointer=checkpointer
-    )
+    return builder.compile(checkpointer=checkpointer)
 
 
 unipilot_graph = build_unipilot_graph()
@@ -165,9 +153,7 @@ def chat(student_id: str, message: str, thread_id: str) -> str:
     """Send a message using the authenticated student's conversation."""
 
     if not student_id:
-        raise PermissionError(
-            "Student authentication required."
-        )
+        raise PermissionError("Student authentication required.")
 
     if not message.strip():
         raise ValueError("Message cannot be empty.")
@@ -178,15 +164,9 @@ def chat(student_id: str, message: str, thread_id: str) -> str:
     result = unipilot_graph.invoke(
         {
             "student_id": student_id,
-            "messages": [
-                HumanMessage(content=message)
-            ],
+            "messages": [HumanMessage(content=message)],
         },
-        config={
-            "configurable": {
-                "thread_id": safe_thread_id
-            }
-        },
+        config={"configurable": {"thread_id": safe_thread_id}},
     )
 
     return result["messages"][-1].content

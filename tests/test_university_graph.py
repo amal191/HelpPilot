@@ -10,11 +10,7 @@ def test_chat_isolates_conversations_by_student(monkeypatch):
     class FakeGraph:
         def invoke(self, state, config):
             captured_configs.append(config)
-            return {
-                "messages": [
-                    AIMessage(content="Test response")
-                ]
-            }
+            return {"messages": [AIMessage(content="Test response")]}
 
     monkeypatch.setattr(
         graph_module,
@@ -22,13 +18,9 @@ def test_chat_isolates_conversations_by_student(monkeypatch):
         FakeGraph(),
     )
 
-    response_a = graph_module.chat(
-        "STU001", "Hello", "shared-session"
-    )
+    response_a = graph_module.chat("STU001", "Hello", "shared-session")
 
-    response_b = graph_module.chat(
-        "STU002", "Hello", "shared-session"
-    )
+    response_b = graph_module.chat("STU002", "Hello", "shared-session")
 
     assert response_a == "Test response"
     assert response_b == "Test response"

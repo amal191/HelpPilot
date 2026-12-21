@@ -1,4 +1,3 @@
-
 """UniPilot university knowledge base.
 
 Features:
@@ -12,18 +11,20 @@ Features:
 """
 
 import hashlib
+import logging
 from functools import lru_cache
 from pathlib import Path
 
-from langchain_core.tools import tool
-from langchain_community.vectorstores import Chroma
-from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.document_loaders import PyPDFLoader, TextLoader
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import Chroma
+from langchain_core.tools import tool
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from sentence_transformers import CrossEncoder
 
 from helppilot import config
 
+logger = logging.getLogger(__name__)
 
 DOCUMENTS_DIR = config.PROJECT_ROOT / "unipilot" / "documents"
 VECTOR_DIR = config.CHROMA_DIR / "unipilot"
@@ -39,9 +40,7 @@ VECTOR_DIR.mkdir(parents=True, exist_ok=True)
 
 @lru_cache(maxsize=1)
 def get_embeddings():
-    return HuggingFaceEmbeddings(
-        model_name=config.EMBEDDING_MODEL
-    )
+    return HuggingFaceEmbeddings(model_name=config.EMBEDDING_MODEL)
 
 
 @lru_cache(maxsize=1)
@@ -68,9 +67,7 @@ def _load_documents():
             continue
 
         if path.suffix.lower() == ".pdf":
-            documents.extend(
-                PyPDFLoader(str(path)).load()
-            )
+            documents.extend(PyPDFLoader(str(path)).load())
 
         elif path.suffix.lower() == ".txt":
             documents.extend(
@@ -86,9 +83,7 @@ def _load_documents():
 def _document_hash(path: Path) -> str:
     """Calculate document content hash."""
 
-    return hashlib.sha256(
-        path.read_bytes()
-    ).hexdigest()
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def ingest_documents():
@@ -97,9 +92,7 @@ def ingest_documents():
     documents = _load_documents()
 
     if not documents:
-        raise FileNotFoundError(
-            f"No PDF or TXT documents found in {DOCUMENTS_DIR}"
-        )
+        raise FileNotFoundError(f"No PDF or TXT documents found in {DOCUMENTS_DIR}")
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=900,
@@ -113,22 +106,16 @@ def ingest_documents():
     grouped_chunks = {}
 
     for chunk in chunks:
-        source = Path(
-            chunk.metadata["source"]
-        ).resolve()
+        source = Path(chunk.metadata["source"]).resolve()
 
         content_hash = _document_hash(source)
         source_key = str(source)
 
-        grouped_chunks.setdefault(
-            source_key, []
-        ).append((chunk, content_hash))
+        grouped_chunks.setdefault(source_key, []).append((chunk, content_hash))
 
     collection = vector_store._collection
 
-    existing = collection.get(
-        include=["metadatas"]
-    )
+    existing = collection.get(include=["metadatas"])
 
     existing_ids = existing["ids"]
     existing_metadata = existing["metadatas"]
@@ -143,9 +130,7 @@ def ingest_documents():
             source = metadata.get("source")
 
             if source:
-                existing_hashes.setdefault(
-                    source, set()
-                ).add(
+                existing_hashes.setdefault(source, set()).add(
                     metadata.get("content_hash")
                 )
 
@@ -156,12 +141,9 @@ def ingest_documents():
     # Remove documents that no longer exist.
     for source in existing_hashes:
         if source not in current_sources:
-            collection.delete(
-                where={"source": source}
-            )
+            collection.delete(where={"source": source})
 
     for source, source_chunks in grouped_chunks.items():
-
         content_hash = source_chunks[0][1]
 
         # Skip unchanged documents.
@@ -169,15 +151,12 @@ def ingest_documents():
             continue
 
         # Remove previous version.
-        collection.delete(
-            where={"source": source}
-        )
+        collection.delete(where={"source": source})
 
         ids = []
         prepared_chunks = []
 
         for index, (chunk, _) in enumerate(source_chunks):
-
             chunk.metadata["content_hash"] = content_hash
 
             chunk_id = hashlib.sha256(
@@ -213,14 +192,9 @@ def search_university_knowledge(question: str) -> str:
         if not results:
             return "No relevant university documents were found."
 
-        documents = [
-            doc for doc, distance in results
-        ]
+        documents = [document for document, _distance in results]
 
-        pairs = [
-            (question, doc.page_content)
-            for doc in documents
-        ]
+        pairs = [(question, document.page_content) for document in documents]
 
         scores = get_reranker().predict(pairs)
 
@@ -232,8 +206,8 @@ def search_university_knowledge(question: str) -> str:
 
         # Reject irrelevant results.
         relevant = [
-            (doc, float(score))
-            for doc, score in ranked
+            (document, float(score))
+            for document, score in ranked
             if float(score) > RERANKER_THRESHOLD
         ]
 
@@ -245,26 +219,26 @@ def search_university_knowledge(question: str) -> str:
 
         output = []
 
-        for doc, score in relevant[:4]:
-
-            source = doc.metadata.get(
+        for document, score in relevant[:4]:
+            source = document.metadata.get(
                 "source",
                 "University document",
             )
 
-            page = doc.metadata.get("page")
-
+            page = document.metadata.get("page")
             citation = Path(source).name
 
             if page is not None:
                 citation += f", page {int(page) + 1}"
 
-            output.append(
-                f"[Source: {citation}]\n"
-                f"{doc.page_content}"
-            )
+            output.append(f"[Source: {citation}]\n{document.page_content}")
 
         return "\n\n---\n\n".join(output)
 
-    except Exception as exc:
-        return f"Knowledge retrieval is unavailable: {exc}"
+    except Exception:
+        logger.exception("University knowledge retrieval failed")
+
+        return (
+            "University knowledge retrieval is temporarily unavailable. "
+            "Please try again later."
+        )

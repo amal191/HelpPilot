@@ -8,6 +8,7 @@ from langchain_core.tools import tool
 
 from unipilot import university_db
 from unipilot.knowledge import search_university_knowledge
+
 # Set by the application after authenticating the student.
 # The AI cannot choose or override this identity.
 _current_student_id: ContextVar[str | None] = ContextVar(
@@ -178,7 +179,6 @@ def create_support_ticket(
     )
 
 
-
 UNIVERSITY_TOOLS = [
     get_my_profile,
     get_my_courses,
@@ -187,6 +187,5 @@ UNIVERSITY_TOOLS = [
 ]
 
 UNIVERSITY_TOOLS_BY_NAME = {
-    university_tool.name: university_tool
-    for university_tool in UNIVERSITY_TOOLS
+    university_tool.name: university_tool for university_tool in UNIVERSITY_TOOLS
 }

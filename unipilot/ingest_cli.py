@@ -1,4 +1,3 @@
-
 """UniPilot knowledge-base ingestion command."""
 
 from unipilot.knowledge import ingest_documents
@@ -15,7 +14,7 @@ def main():
     except FileNotFoundError as exc:
         print(f"\nINGESTION ERROR: {exc}")
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         print(f"\nUNEXPECTED ERROR: {exc}")
 
 

@@ -18,5 +18,5 @@ while True:
 
         print("\nUniPilot:", response)
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print("\nERROR:", e)
