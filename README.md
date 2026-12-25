@@ -11,6 +11,16 @@ student assistant with Groq-powered learning tools and a local SQLite demo datab
 **[Demo walkthrough](docs/DEMO.md)** · [Sample lesson](docs/demo_lesson.txt) ·
 [Evaluation results](LEARNING_EVALUATION.md)
 
+## Visual demo
+
+The walkthrough below is an animated sequence of actual local demo screenshots.
+It uses fictional or synthetic data. The [short MP4 walkthrough](docs/walkthrough.mp4)
+contains the same captured views.
+
+![Animated project walkthrough](docs/walkthrough.gif)
+
+Screenshots · [Learning hub](docs/screenshots/hub.png) · [Learning Journey](docs/screenshots/journey.png)
+
 ## What you can explore
 
 | Workspace | What it does |
