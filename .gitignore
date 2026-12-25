@@ -31,3 +31,8 @@ internal_docs/
 
 # Eval output is committed on purpose, keep it:
 !EVAL_RESULTS.md
+
+# Generated UniPilot evaluation output
+learning_evaluation*.json
+learning_judgment*.json
+handwriting_evaluation*.json

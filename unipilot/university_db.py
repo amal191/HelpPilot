@@ -78,6 +78,16 @@ CREATE TABLE IF NOT EXISTS support_tickets (
         REFERENCES students(student_id)
 );
 
+CREATE TABLE IF NOT EXISTS ticket_comments (
+    comment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES support_tickets(ticket_id),
+    student_id TEXT NOT NULL REFERENCES students(student_id),
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_ticket_comments_ticket ON ticket_comments(ticket_id);
+
 CREATE TABLE IF NOT EXISTS university_actions_log (
     action_id INTEGER PRIMARY KEY AUTOINCREMENT,
     student_id TEXT,
@@ -185,4 +195,72 @@ def get_student_enrollments(student_id: str) -> list[dict]:
             (student_id,),
         ).fetchall()
 
+    return [dict(row) for row in rows]
+
+
+def get_student_tickets(student_id: str) -> list[dict]:
+    """Return the student's support tickets, newest first."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT ticket_id, category, subject, description, status,
+                   priority, created_at, updated_at
+            FROM support_tickets
+            WHERE student_id = ?
+            ORDER BY created_at DESC, ticket_id DESC
+            """,
+            (student_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_student_ticket(student_id: str, ticket_id: int) -> dict | None:
+    """Return one of the student's support tickets, if present."""
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT ticket_id, category, subject, description, status,
+                   priority, created_at, updated_at
+            FROM support_tickets
+            WHERE student_id = ? AND ticket_id = ?
+            """,
+            (student_id, ticket_id),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def add_student_ticket_comment(student_id: str, ticket_id: int, body: str) -> int | None:
+    """Add a comment to a student's ticket and update its timestamp."""
+    with get_conn() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO ticket_comments (ticket_id, student_id, body)
+            SELECT ticket_id, student_id, ? FROM support_tickets
+            WHERE ticket_id = ? AND student_id = ?
+            """,
+            (body, ticket_id, student_id),
+        )
+        if not cursor.rowcount:
+            return None
+        comment_id = cursor.lastrowid
+        conn.execute(
+            "UPDATE support_tickets SET updated_at = CURRENT_TIMESTAMP WHERE ticket_id = ?",
+            (ticket_id,),
+        )
+    return comment_id
+
+
+def get_student_ticket_comments(student_id: str, ticket_id: int) -> list[dict]:
+    """Return comments on a student's ticket in chronological order."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT c.comment_id, c.body, c.created_at
+            FROM ticket_comments AS c
+            JOIN support_tickets AS t ON t.ticket_id = c.ticket_id
+            WHERE t.student_id = ? AND t.ticket_id = ?
+            ORDER BY c.created_at, c.comment_id
+            """,
+            (student_id, ticket_id),
+        ).fetchall()
     return [dict(row) for row in rows]

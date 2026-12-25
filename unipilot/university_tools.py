@@ -179,10 +179,71 @@ def create_support_ticket(
     )
 
 
+@tool
+def get_my_tickets() -> str:
+    """List the current student's support tickets and their statuses."""
+    student_id = _get_authenticated_student_id()
+    tickets = university_db.get_student_tickets(student_id)
+    _log_action(student_id, "get_my_tickets", f"Retrieved {len(tickets)} ticket(s).")
+    if not tickets:
+        return "You have no support tickets yet."
+    lines = ["Your support tickets:"]
+    for ticket in tickets:
+        lines.append(
+            f"- #{ticket['ticket_id']} | {ticket['subject']} | "
+            f"{ticket['category']} | Status: {ticket['status']} | "
+            f"Priority: {ticket['priority']} | Created: {ticket['created_at']}"
+        )
+    return "\n".join(lines)
+
+
+@tool
+def get_ticket_details(ticket_id: int) -> str:
+    """Retrieve details for one of the current student's support tickets."""
+    student_id = _get_authenticated_student_id()
+    if ticket_id < 1:
+        return "Please provide a valid ticket number."
+    ticket = university_db.get_student_ticket(student_id, ticket_id)
+    if ticket is None:
+        return "No ticket with that number was found in your tickets."
+    _log_action(student_id, "get_ticket_details", f"Retrieved ticket #{ticket_id}.")
+    comments = university_db.get_student_ticket_comments(student_id, ticket_id)
+    comment_text = "\nComments: " + ("\n".join(
+        f"- {item['created_at']}: {item['body']}" for item in comments
+    ) if comments else "None yet.")
+    return (
+        f"Ticket ID: {ticket['ticket_id']}\n"
+        f"Subject: {ticket['subject']}\n"
+        f"Category: {ticket['category']}\n"
+        f"Description: {ticket['description']}\n"
+        f"Status: {ticket['status']}\n"
+        f"Priority: {ticket['priority']}\n"
+        f"Created: {ticket['created_at']}\n"
+        f"Updated: {ticket['updated_at']}"
+    ) + comment_text
+
+
+@tool
+def add_ticket_comment(ticket_id: int, comment: str) -> str:
+    """Add a student-provided comment to an existing support ticket."""
+    student_id = _get_authenticated_student_id()
+    comment = comment.strip()
+    if ticket_id < 1 or not comment or len(comment) > 5000:
+        return "Provide a valid ticket number and a comment of up to 5000 characters."
+    comment_id = university_db.add_student_ticket_comment(student_id, ticket_id, comment)
+    if comment_id is None:
+        return "No ticket with that number was found in your tickets."
+    _log_action(student_id, "add_ticket_comment", f"Added comment to ticket #{ticket_id}.")
+    return f"Comment added to ticket #{ticket_id} (comment #{comment_id})."
+
+
 UNIVERSITY_TOOLS = [
     get_my_profile,
     get_my_courses,
     create_support_ticket,
+    get_my_tickets,
+    get_ticket_details,
+    add_ticket_comment,
     search_university_knowledge,
 ]
 

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-label="UniPilot learning workspace">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="0.5"><stop stop-color="#101012"/><stop offset=".6" stop-color="#25131a"/><stop offset="1" stop-color="#681526"/></linearGradient>
+    <linearGradient id="core" x2="1" y2="1"><stop stop-color="#f26b70"/><stop offset=".55" stop-color="#b91e35"/><stop offset="1" stop-color="#e4b565"/></linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#d8ad69" stroke-opacity=".14"/></pattern>
+  </defs>
+  <rect width="1200" height="340" rx="26" fill="url(#bg)"/>
+  <rect x="670" width="530" height="340" rx="26" fill="url(#grid)"/>
+  <rect x="52" y="48" width="228" height="32" rx="16" fill="#33251c" stroke="#c69a54"/>
+  <text x="70" y="69" fill="#e8bd76" font-family="system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing="2">STUDENT WORKSPACE</text>
+  <text x="50" y="171" fill="#fff7ef" font-family="system-ui,sans-serif" font-size="76" font-weight="800" letter-spacing="-4">UniPilot</text>
+  <text x="54" y="218" fill="#e5d9d3" font-family="system-ui,sans-serif" font-size="24">AI tutoring, practice and collaborative learning</text>
+  <text x="54" y="270" fill="#d6ad69" font-family="system-ui,sans-serif" font-size="15" letter-spacing="2">STREAMLIT  /  LANGGRAPH  /  GROQ</text>
+  <g transform="translate(960 170)" fill="none" stroke="#dfb66d" stroke-opacity=".8">
+    <ellipse rx="175" ry="68" transform="rotate(-24)"/>
+    <ellipse rx="160" ry="61" transform="rotate(48)"/>
+    <ellipse rx="131" ry="48" transform="rotate(90)"/>
+    <rect x="-44" y="-44" width="88" height="88" rx="22" transform="rotate(-16)" fill="url(#core)" stroke="#e3a76a"/>
+    <circle cx="-111" cy="-74" r="6" fill="#e4b565"/><circle cx="110" cy="75" r="6" fill="#e64b5f"/>
+  </g>
+</svg>

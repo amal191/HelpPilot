@@ -1,0 +1,10 @@
+Python recursion
+
+A recursive function solves a problem by calling itself with a smaller input.
+The base case stops the recursive calls. Every recursive step must move toward
+the base case. For example, factorial(0) returns 1. For a positive integer n,
+factorial(n) is n multiplied by factorial(n-1). Thus factorial(3) is 6.
+
+If a recursive function never reaches its base case, calls may continue until
+Python raises a recursion error. A useful way to understand recursion is to
+trace each call and then follow the returned values back to the first call.

@@ -1,198 +1,170 @@
-# HelpPilot
-
-**A customer-support agent that investigates on its own, but asks a human before it does anything irreversible.**
-
-![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
-![LangGraph](https://img.shields.io/badge/LangGraph-agent-1C3C3C)
-![Groq](https://img.shields.io/badge/Groq-gpt--oss-F55036)
-![Chroma](https://img.shields.io/badge/RAG-Chroma%20%2B%20reranker-4B32C3)
-![License](https://img.shields.io/badge/License-MIT-green)
-
-It reads a customer message, looks up their order, searches the help docs, and writes
-a reply that is backed by those docs. When it wants to do something sensitive — like
-give a refund — it stops and waits for a human to approve. Every run is one trace in
-LangSmith.
-
-I built this to learn how to design an agent that is **safe and easy to follow**, not
-just one that answers questions.
-
-![correct](https://img.shields.io/badge/correct-86.7%25-brightgreen)
-![grounded](https://img.shields.io/badge/grounded-100%25-brightgreen)
-![refunds approved first](https://img.shields.io/badge/no%20refund%20without%20approval-100%25-brightgreen)
-![cost](https://img.shields.io/badge/cost-~%240.0008%2Fticket-blue)
-
-### Highlights
-
-- **5-node LangGraph** — triage → solver → approval → reviewer → respond.
-- **Human in the loop** — refunds pause on a durable SQLite checkpoint and resume only
-  when a person approves, even from a different screen or process.
-- **Real RAG** — Chroma vector search + a cross-encoder reranker, with citations.
-- **Grounding gate** — a separate reviewer model blocks any reply the docs don't support.
-- **Tested** — a 30-ticket eval with LLM-as-judge and a hard "no refund without approval" rule.
-
-The graph below is rendered by LangGraph itself (solid = fixed edges, dotted =
-conditional routing — triage can skip to respond for escalations, and reviewer can
-loop back to the solver):
-
 <p align="center">
-  <img src="docs/langgraph.png" alt="HelpPilot LangGraph flow" width="210">
+  <img src="docs/unipilot-banner.svg" alt="UniPilot student workspace" width="100%">
 </p>
 
-## What it does
+# UniPilot
 
-Ask it *"my package never arrived, order ORD-5001"* and it will:
+UniPilot is a Streamlit university learning workspace that connects lecture analysis,
+multilingual tutoring, practice and collaborative study. It combines a LangGraph
+student assistant with Groq-powered learning tools and a local SQLite demo database.
 
-1. decide the message needs tools (triage),
-2. look up the order and tracking, find it is lost, read the refund policy (solver),
-3. draft a refund and **pause for a human to approve it** (approval),
-4. check the reply is backed by the docs and has citations (reviewer),
-5. send the reply and save everything (respond).
+**[Demo walkthrough](docs/DEMO.md)** · [Sample lesson](docs/demo_lesson.txt) ·
+[Evaluation results](LEARNING_EVALUATION.md)
 
-## The 5 steps
+## What you can explore
 
-| Step | Uses an LLM? | What it is for |
-|------|------|----------------|
-| **triage** | yes (small model) | Sort the message: simple answer, use tools, or send to a human. A cheap first pass. |
-| **solver** | yes (big model) | The main worker. Searches docs, calls tools, and *proposes* a reply and any action. It only drafts refunds — it never sends money. |
-| **approval** | no | Stops the run when a refund is proposed and waits for a person to approve or reject. |
-| **reviewer** | yes (big model) | Last check before sending: is the reply supported by the docs and cited? If not, it sends the work back to the solver (up to 2 times). |
-| **respond** | no | Cleans up: remove personal data, add citations, save to the database, send. |
+| Workspace | What it does |
+| --- | --- |
+| Learning Journey | Move from a lecture section to a tutor explanation, graded quiz and shared study room. |
+| Lecture Detective | Summarize PDF or TXT sections and continue a selected section in the journey. |
+| Voice Tutor | Ask by text or recording. Tunisian Arabic and mixed-language responses are best effort. |
+| AI Quiz | Generate source-linked questions, review answers and retry. |
+| AI Study Room | Join a room, draw on a shared board, discuss a topic and ask the tutor about a captured image. |
+| Learning Escape Room | Work through interactive subject puzzles. |
+| Student services | View fictional student profiles and courses, and manage support tickets. |
 
-3 of the 5 steps use an LLM. Only 2 of them — solver and reviewer — use the big
-model to do real reasoning; triage uses a small model for a quick sort. The other
-two steps (approval and respond) are plain, predictable code. That keeps the agent
-easy to trust and easy to read.
+The dashboard shows recorded practice attempts for the selected demo student.
+After grading, the journey offers follow-up questions based on the score and missed
+questions. Difficulty is requested from the model and has not been independently calibrated.
 
-## Two people, not one
+## How the demo fits together
 
-A customer should never approve their own refund, and they should not have to wait.
-So the agent works like a real support team:
+~~~mermaid
+flowchart LR
+    L[Lecture PDF or TXT] --> A[Section analysis]
+    A --> T[Multilingual tutor]
+    T --> Q[Practice quiz]
+    Q --> R[Recommended practice]
+    Q --> S[Shared study room]
+    Q --> D[Progress dashboard]
+    S --> V[Optional board snapshot]
+    V --> T
+~~~
 
-- The **customer** chats. When the agent proposes a refund, the customer just sees
-  *"a specialist is reviewing this, we'll get back to you."* The chat ends there.
-- A **staff member** opens a separate view with a queue of pending refunds. They see
-  what the agent proposed and click Approve or Reject.
-- When staff decide, the answer is sent back to the customer.
+Streamlit renders the workspace. Groq handles model requests. SQLite stores demo
+student records, room discussions, board revisions and learning activity. Chroma
+and a reranker support retrieval from indexed university documents.
 
-```mermaid
-sequenceDiagram
-    actor C as Customer
-    participant A as Agent
-    participant Q as Approval queue
-    actor S as Staff
-    C->>A: "my package never arrived"
-    A->>A: look up order, check policy, draft refund
-    A-->>Q: interrupt() — refund pending, run paused to SQLite
-    A-->>C: "a specialist is reviewing, we'll follow up"
-    Note over C: not blocked — the chat ends here
-    S->>Q: opens the queue, reads the AI's draft
-    S->>A: Approve — resume the same thread
-    A->>A: issue refund → review → finalize
-    A-->>C: "your refund is approved"
-```
+## Quick start
 
-This is possible because of LangGraph's `interrupt()`. It saves the whole run to a
-SQLite file and stops. Later, a call to `resume_turn(thread_id, approved=...)` picks
-it up from the exact same place — even from a different screen or process. Nothing is
-lost and nobody is blocked.
+Requirements are Python 3.11 or newer, a Groq API key for AI features, and internet
+access for model requests and the first embedding-model download.
 
-In the demo, both roles are in one app behind a sidebar switch, so you can try both
-sides yourself.
+From the repository root on macOS or Linux
 
-## RAG (searching the docs)
+~~~bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+cp -n .env.example .env
+~~~
 
-The document search is real (only the order/tracking data is fake):
+On Windows, activate the environment with
 
-1. About 8 policy documents are split into chunks and stored in Chroma.
-2. A query pulls the 8 closest chunks.
-3. A cross-encoder reranks them and keeps the best 3. This model reads the question
-   and the passage together, so it is more accurate than plain similarity.
-4. Each chunk keeps its id, which becomes a citation like `[refund-policy]`.
+~~~powershell
+.venv\Scripts\Activate.ps1
+~~~
 
-You can try the search on its own:
+Create or edit **.env** and set **GROQ_API_KEY** to your own key. Leave existing
+local settings in place if you already have a working environment. Optional
+**GROQ_VISION_MODEL** selects a Groq image-capable model. LangSmith tracing is
+optional and disabled in the example configuration.
 
-```bash
-python -m helppilot.rag "my package never arrived, can I get a refund?"
-```
+Initialize the fictional students and index the included demo handbook
 
-## Tech
+~~~bash
+python -m unipilot.setup --index
+python -m streamlit run unipilot/app.py
+~~~
 
-- **LangGraph** for the agent, with a SQLite checkpointer for the pause/resume.
-- **Groq** for the models (`gpt-oss-20b` for triage, `gpt-oss-120b` for solving and review).
-- **Chroma** + a **cross-encoder reranker** for search.
-- **SQLite** for the data (customers, orders, tickets, logs, approvals).
-- **Streamlit** for the UI.
-- **LangSmith** for tracing.
+Open the local URL printed by Streamlit. The sidebar's **Workspace setup** panel
+shows whether the key is configured and how many document chunks are indexed.
+The first index can take time and download model files. If the student database
+is empty, the app seeds the demo students on startup.
 
-## Run it
+## Five-minute demo
 
-You need Python 3.11+ and a [Groq API key](https://console.groq.com/keys).
-A [LangSmith](https://smith.langchain.com/) key is optional (it adds tracing).
+1. Choose a demo student and open **Learning Journey**.
+2. Select **Use sample lesson**, or upload [the demo lesson](docs/demo_lesson.txt).
+3. Analyze the section, then request a tutor explanation in your preferred language.
+4. Generate and grade the practice quiz. Show the recommended follow-up.
+5. Create a study room, draw on the board and select **Capture for tutor**.
+6. Ask a question about the captured board, then return to the hub to show progress.
 
-```bash
-# install
-uv sync                          # or: pip install -r requirements.txt
-
-# add your keys
-cp .env.example .env             # then paste your GROQ_API_KEY
-
-# load the sample data and build the search index
-uv run python -m helppilot.seed
-
-# start the app
-uv run streamlit run app.py
-```
-
-Then, in the app:
-
-1. As **Customer** (Alice), type *"my package never arrived, order ORD-5001"*.
-2. Switch to **Staff** in the sidebar and approve the refund.
-3. Switch back to **Customer** to see the result.
+See the [full presenter walkthrough](docs/DEMO.md) for the two-browser collaboration
+steps and a fallback when AI access is unavailable.
 
 ## Evaluation
 
-`python eval.py` runs about 30 test tickets through the agent and checks:
+Generate results with synthetic English, French and Tunisian Arabic cases
 
-- is the answer correct (judged by an LLM),
-- is it grounded in the retrieved docs,
-- does it escalate the right cases,
-- and one strict rule: **no refund is ever sent without approval.**
+~~~bash
+python -m unipilot.evaluate_learning --live --output learning_evaluation_multilingual.json
+python -m unipilot.judge_learning learning_evaluation_multilingual.json --output learning_judgment_multilingual.json
+~~~
 
-It also measures latency and estimated cost, prints a table, and writes the result
-to `EVAL_RESULTS.md`.
+These commands call Groq and may incur usage charges. The report includes response
+times and structural checks. A separate model call assesses correctness,
+grounding, ambiguity and usefulness. The same model family generates and judges
+answers, so human review remains important.
 
-Last run (30 tickets):
+To resume after a daily limit resets, reuse the output file with **--resume**
 
-| Metric | Result |
-|--------|--------|
-| Correctness (LLM judge) | **86.7%** |
-| Groundedness (LLM judge) | **100%** |
-| Escalation correctness | **100%** |
-| No refund without approval | **100%** |
-| Avg latency / ticket | ~16s |
-| Cost / ticket | ~$0.0008 |
+~~~bash
+python -m unipilot.evaluate_learning --live --resume --output learning_evaluation_multilingual.json
+~~~
 
-The few correctness misses were still grounded and safe — I chose not to tune the
-prompts to the test set. See [`EVAL_RESULTS.md`](EVAL_RESULTS.md) for the full table.
+The recorded run completed three English cases. French and Tunisian cases remain
+pending. See [LEARNING_EVALUATION.md](LEARNING_EVALUATION.md) for measured results
+and limitations.
 
-## Project structure
+### Handwritten diagrams
 
-```
-app.py                 Streamlit UI (customer chat + staff approval queue)
-eval.py                evaluation script
-helppilot/
-  config.py            model names, paths, tracing setup
-  db.py                SQLite schema and helpers
-  seed.py              load sample data + build the search index
-  kb_docs.py           the policy/FAQ documents
-  rag.py               search + rerank + citations
-  tools.py             the agent's tools (order lookup, refund, etc.)
-  graph.py             the 5-step LangGraph
-  eval_dataset.py      the test tickets
-```
+No real handwriting samples are bundled. Prepare a JSON list of labeled images,
+with **image**, **reference**, **question** and **language** fields. Validate paths
+locally with
 
-## What I left out (on purpose)
+~~~bash
+python -m unipilot.evaluate_handwriting handwriting_manifest.json
+~~~
 
-To keep the project small and clear, I did not build: email/Slack channels, hybrid
-search, background workers, billing, teams, or login. These would add size without
-making the core agent easier to understand.
+With permission to send the images and reference descriptions to Groq, run
+
+~~~bash
+python -m unipilot.evaluate_handwriting handwriting_manifest.json --live --output handwriting_evaluation.json
+~~~
+
+Review the model judgments against the original diagrams. In the study room,
+captured board images are sent when you submit a tutor question with a snapshot
+attached.
+
+## Repository map
+
+~~~text
+unipilot/
+  app.py                 Student workspace and navigation
+  learning_journey.py    Guided learning and progress dashboard
+  learning_store.py      Recorded learning activity
+  lecture_detective.py   Lecture analysis
+  voice_tutor.py         Multilingual tutoring and transcription
+  study_quiz.py          Quiz generation and review
+  study_room.py          Shared room and whiteboard
+  graph.py               University assistant
+  knowledge.py           Document retrieval
+docs/DEMO.md             Presenter walkthrough
+~~~
+
+The repository also contains the original HelpPilot customer-support prototype
+in the root **app.py** and **helppilot/**. Start **unipilot/app.py** for UniPilot.
+
+## Demo boundaries
+
+University records and the included handbook are fictional. Rooms share state
+between sessions connected to the same running local app. Speech and vision depend
+on available Groq models. Handwriting and Tunisian code switching need broader
+human evaluation. The original HelpPilot evaluation in
+[EVAL_RESULTS.md](EVAL_RESULTS.md) covers that separate prototype.
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [ATTRIBUTION.md](ATTRIBUTION.md).

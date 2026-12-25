@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font: 14px system-ui, sans-serif; color: #f3ede5 }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 }
+button { border: 1px solid #51434a; border-radius: 8px; background: #211e23; color: #f3ede5; padding: 7px 11px; cursor: pointer }
+button.primary { background: #b91e35; color: white; border-color: #b91e35 }
+button:disabled { opacity: .5; cursor: default }
+input[type=color] { width: 32px; height: 30px; padding: 1px; border: 1px solid #51434a; border-radius: 6px }
+canvas { display: block; width: 100%; height: auto; border: 1px solid #51434a; border-radius: 12px; touch-action: none; cursor: crosshair; background: white }
+#note { font-size: 12px; color: #bcb6b1; min-height: 18px; margin: 4px 0 }
+</style>
+<div class="bar">
+  <label>Pen <input type="color" id="color" value="#b91e35"></label>
+  <button id="undo">Undo stroke</button>
+  <button id="clear">Clear ink</button>
+  <button id="share" class="primary">Share board</button>
+  <button id="snapshot">Capture for tutor</button>
+</div>
+<canvas id="board" width="900" height="420" aria-label="Interactive drawing board"></canvas>
+<div id="note">Draw with your mouse or touch. Share board to publish your changes.</div>
+<script>
+const canvas = document.getElementById("board"), ctx = canvas.getContext("2d");
+const note = document.getElementById("note");
+let board = {title:"",nodes:[],edges:[],strokes:[]}, revision = -1, room = "", stroke = null, dirty = false;
+function send(type, data) {
+  window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:type}, data || {}), "*");
+}
+function clone(value) { return JSON.parse(JSON.stringify(value)); }
+function layout(nodes) {
+  const n = nodes.length, positions = {};
+  nodes.forEach((node,i) => {
+    let x, y;
+    if (n <= 3) { x = 900 * (i+1)/(n+1); y = 220; }
+    else { x = i%2 === 0 ? 245 : 655; y = 105 + Math.floor(i/2)*115; }
+    positions[node.id] = {x:x,y:y,w:n===3?190:220,h:56};
+  });
+  return positions;
+}
+function draw() {
+  ctx.clearRect(0,0,900,420);
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0,0,900,420);
+  ctx.fillStyle = "#dce5ec";
+  for (let x=15;x<900;x+=20) for(let y=15;y<420;y+=20) {
+    ctx.beginPath(); ctx.arc(x,y,1,0,Math.PI*2); ctx.fill();
+  }
+  const nodes = board.nodes || [], pos = layout(nodes);
+  if (nodes.length) {
+    ctx.fillStyle="#24364a"; ctx.font="bold 22px system-ui"; ctx.textAlign="center";
+    ctx.fillText((board.title || "Concept map").slice(0,55),450,34,840);
+  }
+  (board.edges || []).forEach(e => {
+    const a=pos[e.source], b=pos[e.target]; if (!a || !b || a===b) return;
+    const dx=b.x-a.x, dy=b.y-a.y, angle=Math.atan2(dy,dx);
+    const boundary = p => Math.min((p.w/2)/Math.max(Math.abs(Math.cos(angle)),0.001),(p.h/2)/Math.max(Math.abs(Math.sin(angle)),0.001));
+    const start=boundary(a), end=boundary(b)+4;
+    const x1=a.x+Math.cos(angle)*start, y1=a.y+Math.sin(angle)*start;
+    const x2=b.x-Math.cos(angle)*end, y2=b.y-Math.sin(angle)*end;
+    ctx.strokeStyle="#9a3544"; ctx.fillStyle="#9a3544"; ctx.lineWidth=2.5;
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x2,y2);
+    ctx.lineTo(x2-13*Math.cos(angle-.45),y2-13*Math.sin(angle-.45));
+    ctx.lineTo(x2-13*Math.cos(angle+.45),y2-13*Math.sin(angle+.45)); ctx.closePath(); ctx.fill();
+    if(e.label) {
+      ctx.font="15px system-ui"; ctx.textAlign="center";
+      const mx=(x1+x2)/2, my=(y1+y2)/2-9, width=ctx.measureText(e.label).width+12;
+      ctx.fillStyle="#ffffff"; ctx.fillRect(mx-width/2,my-15,width,20);
+      ctx.fillStyle="#63212c"; ctx.fillText(e.label,mx,my);
+    }
+  });
+  nodes.forEach(n => {
+    const p=pos[n.id]; ctx.fillStyle="#fbe3e5"; ctx.strokeStyle="#b91e35"; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.roundRect(p.x-p.w/2,p.y-p.h/2,p.w,p.h,12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle="#6b1724"; ctx.font="bold 16px system-ui"; ctx.textAlign="center";
+    const words=n.label.split(/\s+/), lines=[]; let line="";
+    words.forEach(word => {
+      const next=line ? line+" "+word : word;
+      if (line && ctx.measureText(next).width>p.w-16) { lines.push(line); line=word; } else line=next;
+    });
+    if(line) lines.push(line);
+    lines.slice(0,2).forEach((s,i) => ctx.fillText(s,p.x,p.y+(i-(Math.min(lines.length,2)-1)/2)*19+5,p.w-12));
+  });
+  (board.strokes || []).forEach(s => {
+    if (!s.points.length) return;
+    ctx.strokeStyle=s.color; ctx.fillStyle=s.color; ctx.lineWidth=4; ctx.lineCap="round"; ctx.lineJoin="round";
+    ctx.beginPath(); ctx.moveTo(s.points[0][0],s.points[0][1]);
+    s.points.slice(1).forEach(p=>ctx.lineTo(p[0],p[1]));
+    if(s.points.length===1) {ctx.arc(s.points[0][0],s.points[0][1],2,0,Math.PI*2);ctx.fill();}
+    else ctx.stroke();
+  });
+  document.getElementById("share").disabled=!dirty;
+}
+function point(e) {
+  const r=canvas.getBoundingClientRect();
+  return [Math.round(Math.max(0,Math.min(900,(e.clientX-r.left)*900/r.width))),
+          Math.round(Math.max(0,Math.min(420,(e.clientY-r.top)*420/r.height)))];
+}
+canvas.addEventListener("pointerdown",e=>{
+  if(stroke || board.strokes.length>=150) return;
+  canvas.setPointerCapture(e.pointerId);
+  stroke={color:document.getElementById("color").value,points:[point(e)]};
+  board.strokes.push(stroke); dirty=true; draw();
+});
+canvas.addEventListener("pointermove",e=>{
+  if(!stroke || stroke.points.length>=1500) return;
+  stroke.points.push(point(e)); draw();
+});
+function finish() { stroke=null; if(dirty) note.textContent="Unshared changes. Select Share board to publish."; }
+canvas.addEventListener("pointerup",finish); canvas.addEventListener("pointercancel",finish);
+document.getElementById("undo").onclick=()=>{
+  if(board.strokes.length){board.strokes.pop();dirty=true;note.textContent="Unshared changes.";draw();}
+};
+document.getElementById("clear").onclick=()=>{
+  if(board.strokes.length){board.strokes=[];dirty=true;note.textContent="Unshared changes.";draw();}
+};
+document.getElementById("share").onclick=()=>{
+  if(!dirty || stroke) return;
+  send("streamlit:setComponentValue",{value:{nonce:Date.now()+"-"+Math.random(),base_revision:revision,board:clone(board)},dataType:"json"});
+  note.textContent="Publishing changes…"; dirty=false; draw();
+};
+document.getElementById("snapshot").onclick=()=>{
+  if(stroke) return;
+  send("streamlit:setComponentValue",{value:{action:"snapshot",nonce:Date.now()+"-"+Math.random(),
+    image:canvas.toDataURL("image/png")},dataType:"json"});
+  note.textContent="Snapshot ready. Ask the tutor in the form above.";
+};
+window.addEventListener("message",e=>{
+  if(e.data.type!=="streamlit:render") return;
+  const a=e.data.args;
+  if(a.room!==room || a.revision!==revision) {
+    const lost=dirty && room===a.room;
+    board=clone(a.board); room=a.room; revision=a.revision; dirty=false; stroke=null;
+    note.textContent=lost ? "The shared board changed. Your unshared edits were replaced." : "Draw with your mouse or touch. Share board to publish your changes.";
+    draw();
+  }
+  send("streamlit:setFrameHeight",{height:Math.ceil(document.body.getBoundingClientRect().height)+8});
+});
+new ResizeObserver(()=>send("streamlit:setFrameHeight",{height:Math.ceil(document.body.getBoundingClientRect().height)+8})).observe(document.body);
+send("streamlit:componentReady",{apiVersion:1});
+draw();
+</script>
+</html>
