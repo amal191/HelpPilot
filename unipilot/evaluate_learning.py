@@ -101,18 +101,9 @@ def evaluate(previous=None):
     return results
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="Send synthetic cases to Groq")
-    parser.add_argument("--resume", action="store_true", help="Reuse completed items in the output file")
-    parser.add_argument("--output", type=Path, default=Path("learning_evaluation.json"))
-    args = parser.parse_args()
-    if not args.live:
-        print("Use --live to evaluate multilingual synthetic cases with Groq. API usage may incur charges.")
-        return
-    previous = json.loads(args.output.read_text())["results"] if args.resume and args.output.exists() else []
-    rows = evaluate(previous)
-    report = {
+def summarize(rows):
+    """Build the report summary from a list of result rows (live or resumed)."""
+    return {
         "note": "Keyword matches and structural quiz checks are proxies. Review questions for correctness and pedagogy.",
         "answer_matches": sum(r.get("answer_keyword_match", False) for r in rows),
         "cases": len(rows),
@@ -129,6 +120,32 @@ def main():
         },
         "results": rows,
     }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", action="store_true", help="Send synthetic cases to Groq")
+    parser.add_argument("--resume", action="store_true", help="Reuse completed items in the output file")
+    parser.add_argument("--dry-run", action="store_true", help="List the offline case set without API calls")
+    parser.add_argument("--output", type=Path, default=Path("learning_evaluation.json"))
+    args = parser.parse_args()
+    if args.dry_run:
+        for case in CASES:
+            print(f"{case.get('language', 'English'):22} | {case['topic']:22} | "
+                  f"{len(case['expected'])} expected term(s)")
+        return
+    previous = json.loads(args.output.read_text())["results"] if args.resume and args.output.exists() else []
+    if not args.live:
+        if previous:
+            print(json.dumps({k: v for k, v in summarize(previous).items() if k != "results"}, indent=2))
+        else:
+            print("Use --live to evaluate multilingual synthetic cases with Groq. API usage may incur charges.")
+        return
+    from helppilot import config
+    if not config.GROQ_API_KEY:
+        raise SystemExit("GROQ_API_KEY is missing. Set it in .env before running --live.")
+    rows = evaluate(previous)
+    report = summarize(rows)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2))
     print(json.dumps({k: v for k, v in report.items() if k != "results"}, indent=2))
     print("Report:", args.output)

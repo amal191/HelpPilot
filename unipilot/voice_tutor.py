@@ -139,4 +139,10 @@ def render_voice_tutor():
                 st.error(f"Could not answer: {exc}")
     answers = [item for item in st.session_state.voice_tutor_history if item["role"] == "assistant"]
     if answers:
-        render_speech(answers[-1]["content"], answers[-1].get("language", "en-US"))
+        voice_enabled = st.toggle(
+            "Generate natural AI voice (uses extra Groq requests)",
+            key="voice_tutor_speech_opt_in",
+            value=False,
+        )
+        render_speech(answers[-1]["content"], answers[-1].get("language", "en-US"),
+                      enabled=voice_enabled)

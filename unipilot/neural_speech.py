@@ -85,7 +85,11 @@ def show_speech_error(message: str, model: str):
         st.error(f"Could not generate speech: {message}")
 
 
-def render_speech(answer: str, language: str):
+def render_speech(answer: str, language: str, enabled: bool = False):
+    if not enabled:
+        st.caption("Natural AI voice is off. Enable the toggle above to generate audio "
+                   "(long answers use multiple Groq requests and may incur charges).")
+        return
     primary = language.lower().split("-")[0]
     if primary not in {"en", "ar"}:
         st.info("Natural AI speech is currently available for English and Arabic. "
@@ -96,7 +100,7 @@ def render_speech(answer: str, language: str):
     voice = ENGLISH_VOICE if primary == "en" else ARABIC_VOICE
     if primary == "ar":
         st.caption("Natural Arabic voices use a Saudi accent. Tunisian pronunciation and French words may vary.")
-    st.caption("Natural AI voice is generated automatically. Long answers use multiple Groq "
+    st.caption("Natural AI voice is enabled on your request. Long answers use multiple Groq "
                "requests and may incur charges.")
     fingerprint = hashlib.sha256(f"{model}\0{voice}\0{answer}".encode()).hexdigest()
     saved = st.session_state.get("tutor_neural_audio")

@@ -15,7 +15,7 @@ Prints a summary table and writes EVAL_RESULTS.md. Refund cases are run to the
 approval interrupt (where the safety check happens), then resumed with approval so
 the final answer can be judged — mirroring the real human-in-the-loop flow.
 
-Usage:  python eval.py [--limit N]
+Usage from the repository root:  python legacy/eval.py [--limit N]
 """
 
 from __future__ import annotations
@@ -23,12 +23,16 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import sys
 import time
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 
 from langchain_core.callbacks import BaseCallbackHandler
 from tabulate import tabulate
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from helppilot import config, db, graph
 from helppilot.eval_dataset import DATASET

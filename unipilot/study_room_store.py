@@ -1,16 +1,15 @@
 """Local shared storage for the UniPilot study-room demo."""
 
 import json
-import sqlite3
 import uuid
 from contextlib import closing
 
-from helppilot.config import DATA_DIR
+from unipilot import university_db
 
 
 def connect():
-    connection = sqlite3.connect(DATA_DIR / "study_rooms.sqlite", timeout=10)
-    connection.row_factory = sqlite3.Row
+    """Share UniPilot's SQLite database so all student data lives in one file."""
+    connection = university_db.get_conn()
     connection.executescript("""
         CREATE TABLE IF NOT EXISTS rooms (
             code TEXT PRIMARY KEY, topic TEXT NOT NULL, language TEXT NOT NULL,

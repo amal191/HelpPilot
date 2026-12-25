@@ -2,15 +2,14 @@
 
 import json
 from contextlib import closing
-import sqlite3
 
 from helppilot import config
 from unipilot import university_db
 
 
 def connect():
-    conn = sqlite3.connect(config.DATA_DIR / "learning.sqlite", timeout=10)
-    conn.row_factory = sqlite3.Row
+    """Share UniPilot's SQLite database so all student data lives in one file."""
+    conn = university_db.get_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS activity (
         id INTEGER PRIMARY KEY AUTOINCREMENT, student_id TEXT NOT NULL,
         kind TEXT NOT NULL, topic TEXT NOT NULL, details TEXT NOT NULL,

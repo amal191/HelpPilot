@@ -16,14 +16,18 @@ This works because LangGraph's interrupt() pauses the run to the SQLite checkpoi
 (keyed by thread_id) and returns control right away, so the staff decision can
 happen seconds or hours later, from this other view or process.
 
-Run:  streamlit run app.py
+Run from the repository root:  streamlit run legacy/app.py
 """
 
 from __future__ import annotations
 
+import sys
 import uuid
+from pathlib import Path
 
 import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from helppilot import config, db, graph
 

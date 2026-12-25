@@ -4,6 +4,9 @@
 
 # UniPilot
 
+> **Start here:** `unipilot/app.py` is the active application. The original
+> customer-support prototype lives in `legacy/` (see `legacy/README.md`).
+
 UniPilot is a Streamlit university learning workspace that connects lecture analysis,
 multilingual tutoring, practice and collaborative study. It combines a LangGraph
 student assistant with Groq-powered learning tools and a local SQLite demo database.
@@ -89,8 +92,21 @@ python -m streamlit run unipilot/app.py
 
 Open the local URL printed by Streamlit. The sidebar's **Workspace setup** panel
 shows whether the key is configured and how many document chunks are indexed.
-The first index can take time and download model files. If the student database
-is empty, the app seeds the demo students on startup.
+The first index can take time and download model files. Public Hugging Face models
+are downloaded anonymously by default to avoid stale local token errors; set
+`UNIPILOT_HF_ANONYMOUS=0` in `.env` if you want to use your cached HF token.
+If the student database is empty, the app seeds the demo students on startup.
+
+## Tests
+
+Install the package with test extras and run the suite (no API key needed):
+
+~~~bash
+python -m pip install -e ".[test]"
+python -m pytest -q
+~~~
+
+The same command runs in GitHub Actions on pushes and pull requests.
 
 ## Five-minute demo
 
@@ -106,7 +122,13 @@ steps and a fallback when AI access is unavailable.
 
 ## Evaluation
 
-Generate results with synthetic English, French and Tunisian Arabic cases
+Inspect the nine synthetic cases (English, French, Tunisian Arabic) offline
+
+~~~bash
+python -m unipilot.evaluate_learning --dry-run
+~~~
+
+Generate results with `GROQ_API_KEY` set in `.env`
 
 ~~~bash
 python -m unipilot.evaluate_learning --live --output learning_evaluation_multilingual.json
@@ -116,7 +138,8 @@ python -m unipilot.judge_learning learning_evaluation_multilingual.json --output
 These commands call Groq and may incur usage charges. The report includes response
 times and structural checks. A separate model call assesses correctness,
 grounding, ambiguity and usefulness. The same model family generates and judges
-answers, so human review remains important.
+answers, so use the [human review rubric](LEARNING_EVALUATION.md) for independent
+validation.
 
 To resume after a daily limit resets, reuse the output file with **--resume**
 
@@ -161,11 +184,16 @@ unipilot/
   study_room.py          Shared room and whiteboard
   graph.py               University assistant
   knowledge.py           Document retrieval
+  evaluate_learning.py   Offline/live multilingual evaluation harness
+helppilot/               Legacy support agent + shared configuration
+legacy/                  Original customer-support app and eval harness
+tests/                   Pytest suite (no API key required)
 docs/DEMO.md             Presenter walkthrough
 ~~~
 
-The repository also contains the original HelpPilot customer-support prototype
-in the root **app.py** and **helppilot/**. Start **unipilot/app.py** for UniPilot.
+The original customer-support prototype lives in **legacy/** (start with
+`legacy/README.md`); **helppilot/** holds its agent code plus the shared configuration.
+Start **unipilot/app.py** for UniPilot.
 
 ## Demo boundaries
 
@@ -173,7 +201,7 @@ University records and the included handbook are fictional. Rooms share state
 between sessions connected to the same running local app. Speech and vision depend
 on available Groq models. Handwriting and Tunisian code switching need broader
 human evaluation. The original HelpPilot evaluation in
-[EVAL_RESULTS.md](EVAL_RESULTS.md) covers that separate prototype.
+[EVAL_RESULTS.md](EVAL_RESULTS.md) covers the separate prototype in `legacy/`.
 
 ## License
 
